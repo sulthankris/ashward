@@ -1,0 +1,482 @@
+namespace ashward
+
+// Fixed-point scale: 16 subpixels per logical pixel (320x180 arena, rendered at 2x 640x360 hi-bit)
+pub const SCALE: i32 = 16
+pub const ARENA_W: i32 = 320 * 16
+pub const ARENA_H: i32 = 180 * 16
+pub const FLOOR_Y: i32 = 148 * 16
+pub const WALL_L: i32 = 18 * 16
+pub const WALL_R: i32 = 302 * 16
+
+// Input bitflags passed from JS each frame
+pub const IN_LEFT: i32 = 1
+pub const IN_RIGHT: i32 = 2
+pub const IN_JUMP: i32 = 4
+pub const IN_SLASH: i32 = 8
+pub const IN_PARRY: i32 = 16
+pub const IN_DASH: i32 = 32
+pub const IN_ART: i32 = 64
+pub const IN_UP: i32 = 128
+pub const IN_DOWN: i32 = 256
+pub const IN_ULT: i32 = 512
+
+// Game modes
+pub const MODE_TITLE: i32 = 0
+pub const MODE_PLAYING: i32 = 1
+pub const MODE_INTRO: i32 = 2
+pub const MODE_BOSS_CLEAR: i32 = 3
+pub const MODE_VICTORY: i32 = 4
+pub const MODE_GAME_OVER: i32 = 5
+
+// Player states
+pub const P_IDLE: i32 = 0
+pub const P_RUN: i32 = 1
+pub const P_JUMP: i32 = 2
+pub const P_FALL: i32 = 3
+pub const P_SLASH1: i32 = 4
+pub const P_SLASH2: i32 = 5
+pub const P_SLASH3: i32 = 6
+pub const P_SLASH4: i32 = 7
+pub const P_UP_SLASH: i32 = 8
+pub const P_AIR_SLASH: i32 = 9
+pub const P_POGO: i32 = 10
+pub const P_DASH_SLASH: i32 = 11
+pub const P_COUNTER_SLASH: i32 = 12
+pub const P_CHARGED_SLASH: i32 = 13
+pub const P_PARRY_ACTIVE: i32 = 14
+pub const P_PARRY_LATE: i32 = 15
+pub const P_PARRY_WHIFF: i32 = 16
+pub const P_DASH: i32 = 17
+pub const P_CAST_CRESCENT: i32 = 18
+pub const P_BLINK_STRIKE: i32 = 19
+pub const P_WARD_CAST: i32 = 20
+pub const P_ULT: i32 = 21
+pub const P_RIPOSTE: i32 = 22
+pub const P_HURT: i32 = 23
+pub const P_DEAD: i32 = 24
+
+// Boss states
+pub const B_IDLE: i32 = 0
+pub const B_MOVE: i32 = 1
+pub const B_WINDUP_PARRY: i32 = 2
+pub const B_WINDUP_CRIMSON: i32 = 3
+pub const B_ATTACK_PARRY: i32 = 4
+pub const B_ATTACK_CRIMSON: i32 = 5
+pub const B_RECOVER: i32 = 6
+pub const B_STAGGERED: i32 = 7
+pub const B_PHASE_SHIFT: i32 = 8
+pub const B_DEAD: i32 = 9
+pub const B_VANISH: i32 = 10
+pub const B_GUARD: i32 = 11
+
+// Boss IDs
+pub const BOSS_VEYR: i32 = 0
+pub const BOSS_SERAPHINA: i32 = 1
+pub const BOSS_KALDOR: i32 = 2
+pub const BOSS_MALAKOR: i32 = 3
+pub const BOSS_DOJO: i32 = 4
+
+// Telegraph visual kinds
+pub const TELE_NONE: i32 = 0
+pub const TELE_PILLAR: i32 = 1
+pub const TELE_BLINK: i32 = 2
+pub const TELE_METEOR: i32 = 3
+
+// Projectile kinds
+pub const PROJ_ARCANE_ORB: i32 = 0
+pub const PROJ_PLAYER_CRESCENT: i32 = 1
+pub const PROJ_SHOCKWAVE: i32 = 2
+pub const PROJ_CINDER_WAVE: i32 = 3
+pub const PROJ_STAR_SPEAR: i32 = 4
+pub const PROJ_VOID_CRESCENT: i32 = 5
+pub const PROJ_REFLECTED_ORB: i32 = 6
+pub const PROJ_CRIMSON_PILLAR: i32 = 7
+pub const PROJ_PLAYER_FINISHER: i32 = 8
+pub const PROJ_SHATTER_ORB: i32 = 9
+
+// VFX kinds
+pub const VFX_PARRY_GOLD: i32 = 0
+pub const VFX_SLASH_CYAN: i32 = 1
+pub const VFX_BLOOD_RED: i32 = 2
+pub const VFX_SHATTER: i32 = 3
+pub const VFX_VIOLET_BLINK: i32 = 4
+pub const VFX_EMBER: i32 = 5
+pub const VFX_SHOCK_RING: i32 = 6
+pub const VFX_RIPOSTE_SLASH: i32 = 7
+pub const VFX_ARMOR_SHARD: i32 = 8
+pub const VFX_WARD_SPARK: i32 = 9
+pub const VFX_ULT_STAR: i32 = 10
+pub const VFX_POGO_RING: i32 = 11
+
+// Floating combat text kinds
+pub const DMG_NORMAL: i32 = 0
+pub const DMG_PARRY: i32 = 1
+pub const DMG_RIPOSTE: i32 = 2
+pub const DMG_REFLECT: i32 = 3
+pub const DMG_PLAYER_HURT: i32 = 4
+pub const DMG_BREAK: i32 = 5
+pub const DMG_CRUSH: i32 = 6
+pub const DMG_LATE_DEFLECT: i32 = 7
+pub const DMG_COUNTER: i32 = 8
+pub const DMG_POGO: i32 = 9
+pub const DMG_ARMOR_BREAK: i32 = 10
+pub const DMG_WARD: i32 = 11
+pub const DMG_HEAVY: i32 = 12
+
+// Timing / skill feedback badges
+pub const FB_NONE: i32 = 0
+pub const FB_PERFECT: i32 = 1
+pub const FB_LATE: i32 = 2
+pub const FB_EARLY: i32 = 3
+pub const FB_COUNTER: i32 = 4
+pub const FB_POGO: i32 = 5
+pub const FB_ARMOR_BREAK: i32 = 6
+pub const FB_REFLECT: i32 = 7
+pub const FB_PHASE_DASH: i32 = 8
+pub const FB_WARD_BLOCK: i32 = 9
+
+// Flash types
+pub const FLASH_NONE: i32 = 0
+pub const FLASH_PARRY: i32 = 1
+pub const FLASH_RIPOSTE: i32 = 2
+pub const FLASH_HURT: i32 = 3
+pub const FLASH_PHASE: i32 = 4
+pub const FLASH_CRIMSON: i32 = 5
+pub const FLASH_ULT: i32 = 6
+pub const FLASH_WARD: i32 = 7
+
+// SFX bitmask bits
+pub const SFX_SLASH: i32 = 1
+pub const SFX_HIT: i32 = 2
+pub const SFX_PARRY: i32 = 4
+pub const SFX_BREAK: i32 = 8
+pub const SFX_RIPOSTE: i32 = 16
+pub const SFX_CRIMSON: i32 = 32
+pub const SFX_HURT: i32 = 64
+pub const SFX_DASH: i32 = 128
+pub const SFX_CAST: i32 = 256
+pub const SFX_REFLECT: i32 = 512
+pub const SFX_PHASE: i32 = 1024
+pub const SFX_JUMP: i32 = 2048
+pub const SFX_BOSS_DIE: i32 = 4096
+pub const SFX_CRUSH: i32 = 8192
+pub const SFX_LATE_DEFLECT: i32 = 16384
+pub const SFX_HEAVY_HIT: i32 = 32768
+pub const SFX_POGO: i32 = 65536
+pub const SFX_ARMOR_BREAK: i32 = 131072
+pub const SFX_WARD: i32 = 262144
+pub const SFX_ULT: i32 = 524288
+pub const SFX_BLINK: i32 = 1048576
+
+// Dojo training dummy behaviors
+pub const DOJO_GUIDED: i32 = 0
+pub const DOJO_PASSIVE: i32 = 1
+pub const DOJO_PARRY: i32 = 2
+pub const DOJO_ORBS: i32 = 3
+pub const DOJO_CRIMSON: i32 = 4
+pub const DOJO_SHOCKWAVE: i32 = 5
+pub const DOJO_ARMOR: i32 = 6
+pub const DOJO_MIXED: i32 = 7
+
+// Dojo command IDs (via game_dojo_cmd)
+pub const CMD_SET_DRILL: i32 = 1
+pub const CMD_SET_BEHAVIOR: i32 = 2
+pub const CMD_REFILL: i32 = 3
+
+pub const SNAPSHOT_LEN: u64 = 576
+
+pub struct Player {
+    pub x: i32 = 1216
+    pub y: i32 = 2368
+    pub vx: i32 = 0
+    pub vy: i32 = 0
+    pub facing: i32 = 1
+    pub state: i32 = 0
+    pub state_t: i32 = 0
+    pub hp: i32 = 6
+    pub max_hp: i32 = 6
+    pub mana: i32 = 50
+    pub max_mana: i32 = 100
+    pub invul: i32 = 0
+    pub dash_cd: i32 = 0
+    pub parry_cd: i32 = 0
+    pub coyote: i32 = 0
+    pub jump_buf: i32 = 0
+    pub slash_buf: i32 = 0
+    pub parry_buf: i32 = 0
+    pub dash_buf: i32 = 0
+    pub art_buf: i32 = 0
+    pub ult_buf: i32 = 0
+    pub combo_step: i32 = 0
+    pub combo_window: i32 = 0
+    pub charge_t: i32 = 0
+    pub counter_window: i32 = 0
+    pub ward_timer: i32 = 0
+    pub parry_spam: i32 = 0
+    pub parry_spam_decay: i32 = 0
+    pub parry_window_cur: i32 = 14
+    pub air_dash_used: bool = false
+    pub hit_landed: bool = false
+    pub on_ground: bool = true
+    pub combo_hits: i32 = 0
+    pub combo_timer: i32 = 0
+    pub p_hb_x: i32 = 0
+    pub p_hb_y: i32 = 0
+    pub p_hb_w: i32 = 0
+    pub p_hb_h: i32 = 0
+}
+
+pub struct Boss {
+    pub kind: i32 = 0
+    pub x: i32 = 3776
+    pub y: i32 = 2368
+    pub vx: i32 = 0
+    pub vy: i32 = 0
+    pub facing: i32 = -1
+    pub state: i32 = 0
+    pub state_t: i32 = 0
+    pub state_dur: i32 = 30
+    pub attack_id: i32 = 0
+    pub sub_step: i32 = 0
+    pub hp: i32 = 320
+    pub max_hp: i32 = 320
+    pub posture: i32 = 0
+    pub max_posture: i32 = 100
+    pub posture_hold: i32 = 0
+    pub armor: i32 = 0
+    pub phase: i32 = 1
+    pub hurt_flash: i32 = 0
+    pub hb_kind: i32 = 0
+    pub hb_x: i32 = 0
+    pub hb_y: i32 = 0
+    pub hb_w: i32 = 0
+    pub hb_h: i32 = 0
+    pub hit_done: bool = false
+    pub tele_kind: i32 = 0
+    pub tele_x: i32 = 0
+    pub tele_y: i32 = 0
+    pub tele_x2: i32 = 0
+    pub tele_x3: i32 = 0
+    pub last_attack: i32 = -1
+    pub ai_cd: i32 = 28
+    pub attack_weight: i32 = 28
+}
+
+@derive(Copy)
+pub struct Projectile {
+    pub kind: i32
+    pub owner: i32
+    pub x: i32
+    pub y: i32
+    pub vx: i32
+    pub vy: i32
+    pub radius: i32
+    pub age: i32
+    pub max_age: i32
+    pub damage: i32
+    pub posture_dmg: i32
+    pub parryable: bool
+    pub pogoable: bool
+}
+
+@derive(Copy)
+pub struct Vfx {
+    pub kind: i32
+    pub x: i32
+    pub y: i32
+    pub vx: i32
+    pub vy: i32
+    pub life: i32
+}
+
+@derive(Copy)
+pub struct Ghost {
+    pub x: i32
+    pub y: i32
+    pub facing: i32
+    pub life: i32
+    pub is_boss: i32
+}
+
+@derive(Copy)
+pub struct DmgNum {
+    pub x: i32
+    pub y: i32
+    pub val: i32
+    pub kind: i32
+    pub life: i32
+}
+
+pub struct Game {
+    pub mode: i32 = 0
+    pub boss_index: i32 = 0
+    pub rush_mode: i32 = 1
+    pub tick: i32 = 0
+    pub mode_timer: i32 = 0
+    pub hitstop: i32 = 0
+    pub shake_mag: i32 = 0
+    pub flash_type: i32 = 0
+    pub flash_timer: i32 = 0
+    pub prev_input: i32 = 0
+    pub rng: u32 = 0x9E37_79B9
+    pub total_parries: i32 = 0
+    pub parry_streak: i32 = 0
+    pub max_parry_streak: i32 = 0
+    pub damage_taken: i32 = 0
+    pub sfx_mask: i32 = 0
+    pub sfx_parry_pitch: i32 = 0
+    pub tut_step: i32 = 0
+    pub tut_prog: i32 = 0
+    pub tut_goal: i32 = 2
+    pub tut_banner: i32 = 0
+    pub tut_dodged: bool = false
+    pub dojo_behavior: i32 = 0
+    pub feedback_kind: i32 = 0
+    pub feedback_timer: i32 = 0
+    pub feedback_delta: i32 = 0
+    pub combo_dmg: i32 = 0
+    pub player: Player = Player {}
+    pub boss: Boss = Boss {}
+    pub projs: Vec<Projectile> = []
+    pub vfx: Vec<Vfx> = []
+    pub ghosts: Vec<Ghost> = []
+    pub dmgnums: Vec<DmgNum> = []
+}
+
+pub fn abs_i32(v: i32) -> i32 {
+    if v < 0 { 0 - v } else { v }
+}
+
+pub fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub fn sign_i32(v: i32) -> i32 {
+    if v < 0 { -1 } else if v > 0 { 1 } else { 0 }
+}
+
+pub fn rects_overlap(ax: i32, ay: i32, aw: i32, ah: i32, bx: i32, by: i32, bw: i32, bh: i32) -> bool {
+    ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
+}
+
+pub fn swap_del<T>(mut v: Vec<T>, idx: u64) {
+    if idx >= v.len() { return }
+    if (try v.pop()) is .Ok(item) {
+        if idx < v.len() {
+            v[idx] = move item
+        }
+    }
+}
+
+@overflow(wrap)
+pub fn rng_next(mut g: Game) -> u32 {
+    let x: u32 = if g.rng == 0 { 0xA5A5_1337 } else { g.rng }
+    let x1 = x ^ (x << 13)
+    let x2 = x1 ^ (x1 >> 17)
+    let x3 = x2 ^ (x2 << 5)
+    g.rng = x3
+    x3
+}
+
+pub fn rng_range(mut g: Game, bound: i32) -> i32 {
+    if bound <= 1 { return 0 }
+    let r = rng_next(mut g)
+    let m = (r % bound.to_u32()).to_i32()
+    m
+}
+
+pub fn emit_sfx(mut g: Game, bit: i32) {
+    g.sfx_mask = g.sfx_mask | bit
+}
+
+pub fn add_shake(mut g: Game, mag: i32) {
+    if mag > g.shake_mag { g.shake_mag = mag }
+}
+
+pub fn add_flash(mut g: Game, ftype: i32, dur: i32) {
+    g.flash_type = ftype
+    g.flash_timer = dur
+}
+
+pub fn set_feedback(mut g: Game, kind: i32, delta: i32) {
+    g.feedback_kind = kind
+    g.feedback_delta = delta
+    g.feedback_timer = 45
+}
+
+pub fn spawn_vfx(mut g: Game, kind: i32, x: i32, y: i32, vx: i32, vy: i32, life: i32) {
+    if g.vfx.len() < 30 {
+        g.vfx.push(Vfx { kind, x, y, vx, vy, life })
+    }
+}
+
+pub fn spawn_burst(mut g: Game, kind: i32, x: i32, y: i32, count: i32, speed: i32, life: i32) {
+    let n = clamp_i32(count, 1, 12)
+    for _i in 0..n.to_u64() {
+        let dx = rng_range(mut g, speed * 2 + 1) - speed
+        let dy = rng_range(mut g, speed * 2 + 1) - speed - (speed / 3)
+        let l = life + rng_range(mut g, 6)
+        spawn_vfx(mut g, kind, x, y, dx, dy, l)
+    }
+}
+
+pub fn spawn_ghost(mut g: Game, x: i32, y: i32, facing: i32, life: i32, is_boss: i32) {
+    if g.ghosts.len() >= 8 {
+        swap_del(mut g.ghosts, 0)
+    }
+    g.ghosts.push(Ghost { x, y, facing, life, is_boss })
+}
+
+pub fn spawn_dmgnum(mut g: Game, x: i32, y: i32, val: i32, kind: i32) {
+    if g.dmgnums.len() >= 10 {
+        swap_del(mut g.dmgnums, 0)
+    }
+    g.dmgnums.push(DmgNum { x, y, val, kind, life: 42 })
+}
+
+priv fn spawn_proj(
+    mut g: Game,
+    kind: i32,
+    owner: i32,
+    x: i32,
+    y: i32,
+    vx: i32,
+    vy: i32,
+    radius: i32,
+    max_age: i32,
+    damage: i32,
+    posture_dmg: i32,
+    parryable: bool,
+    pogoable: bool,
+) {
+    if g.projs.len() < 16 {
+        g.projs.push(Projectile {
+            kind,
+            owner,
+            x,
+            y,
+            vx,
+            vy,
+            radius,
+            age: 0,
+            max_age,
+            damage,
+            posture_dmg,
+            parryable,
+            pogoable,
+        })
+    }
+}
+
+pub fn compute_rank(g: Game) -> i32 {
+    // S = 3, A = 2, B = 1, C = 0
+    if g.damage_taken == 0 && g.total_parries >= 10 {
+        3
+    } else if g.damage_taken <= 3 && g.total_parries >= 6 {
+        2
+    } else if g.damage_taken <= 8 {
+        1
+    } else {
+        0
+    }
+}

@@ -1,0 +1,3 @@
+.blood/
+*.raw.wasm
+.DS_Store

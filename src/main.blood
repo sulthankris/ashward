@@ -1,0 +1,49 @@
+namespace ashward
+
+@export("game_init")
+pub fn game_init(boss_idx: i32, rush: i32) -> u64 {
+    let g = new_game(boss_idx, rush)
+    match std.hot.try_box_new<Game>(move g) {
+        .Ok(h) => h
+        .Err(_) => 0
+    }
+}
+
+@export("game_reset")
+pub fn game_reset(handle: u64, boss_idx: i32, rush: i32) -> i32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    g.rush_mode = rush
+    reset_for_boss(mut g, boss_idx, false)
+    let _ = std.hot.try_box_put<Game>(handle, move g)
+    1
+}
+
+@export("game_dojo_cmd")
+pub fn game_dojo_cmd(handle: u64, cmd: i32, arg: i32) -> i32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    dojo_command(mut g, cmd, arg)
+    let _ = std.hot.try_box_put<Game>(handle, move g)
+    1
+}
+
+@export("game_step")
+pub fn game_step(handle: u64, input: i32, mut out: [i32]) -> i32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    step_game(mut g, input)
+    let n = write_snapshot(g, mut out)
+    let _ = std.hot.try_box_put<Game>(handle, move g)
+    n
+}
+
+@export("game_snapshot")
+pub fn game_snapshot(handle: u64, mut out: [i32]) -> i32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    let n = write_snapshot(g, mut out)
+    let _ = std.hot.try_box_put<Game>(handle, move g)
+    n
+}
+
+@export("game_destroy")
+pub fn game_destroy(handle: u64) -> i32 {
+    if std.hot.try_box_drop<Game>(handle) { 1 } else { 0 }
+}

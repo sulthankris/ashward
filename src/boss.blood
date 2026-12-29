@@ -1,0 +1,1145 @@
+namespace ashward
+
+pub fn init_boss(kind: i32) -> Boss {
+    if kind == BOSS_DOJO {
+        Boss {
+            kind: BOSS_DOJO,
+            x: 218 * SCALE,
+            y: FLOOR_Y,
+            facing: -1,
+            hp: 999,
+            max_hp: 999,
+            posture: 0,
+            max_posture: 100,
+            ai_cd: 28,
+        }
+    } else if kind == BOSS_SERAPHINA {
+        Boss {
+            kind: BOSS_SERAPHINA,
+            x: 238 * SCALE,
+            y: FLOOR_Y - 12 * SCALE,
+            facing: -1,
+            hp: 360,
+            max_hp: 360,
+            posture: 0,
+            max_posture: 115,
+            ai_cd: 30,
+        }
+    } else if kind == BOSS_KALDOR {
+        Boss {
+            kind: BOSS_KALDOR,
+            x: 242 * SCALE,
+            y: FLOOR_Y,
+            facing: -1,
+            hp: 420,
+            max_hp: 420,
+            posture: 0,
+            max_posture: 125,
+            ai_cd: 32,
+        }
+    } else if kind == BOSS_MALAKOR {
+        Boss {
+            kind: BOSS_MALAKOR,
+            x: 244 * SCALE,
+            y: FLOOR_Y,
+            facing: -1,
+            hp: 480,
+            max_hp: 480,
+            posture: 0,
+            max_posture: 140,
+            ai_cd: 30,
+        }
+    } else {
+        Boss {
+            kind: BOSS_VEYR,
+            x: 236 * SCALE,
+            y: FLOOR_Y,
+            facing: -1,
+            hp: 320,
+            max_hp: 320,
+            posture: 0,
+            max_posture: 100,
+            ai_cd: 30,
+        }
+    }
+}
+
+priv fn boss_face_player(mut g: Game) {
+    if g.player.x < g.boss.x {
+        g.boss.facing = -1
+    } else {
+        g.boss.facing = 1
+    }
+}
+
+priv fn boss_clear_hitbox(mut g: Game) {
+    g.boss.hb_kind = 0
+    g.boss.hb_w = 0
+    g.boss.hb_h = 0
+}
+
+priv fn boss_set_hitbox(mut g: Game, kind: i32, x: i32, y: i32, w: i32, h: i32, weight: i32) {
+    g.boss.hb_kind = kind
+    g.boss.hb_x = x
+    g.boss.hb_y = y
+    g.boss.hb_w = w
+    g.boss.hb_h = h
+    g.boss.attack_weight = weight
+}
+
+priv fn boss_enter(mut g: Game, st: i32, dur: i32) {
+    g.boss.state = st
+    g.boss.state_t = 0
+    g.boss.state_dur = dur
+    g.boss.hit_done = false
+    boss_clear_hitbox(mut g)
+    if st != B_WINDUP_CRIMSON && st != B_VANISH && st != B_WINDUP_PARRY {
+        g.boss.tele_kind = TELE_NONE
+    }
+}
+
+pub fn boss_damage(mut g: Game, hp_dmg: i32, posture_dmg: i32, hit_x: i32, hit_y: i32, is_riposte: bool) {
+    if g.boss.state == B_DEAD || g.boss.state == B_PHASE_SHIFT || g.boss.state == B_VANISH {
+        return
+    }
+    if g.boss.kind == BOSS_DOJO {
+        g.boss.hp = clamp_i32(g.boss.hp - hp_dmg, 200, g.boss.max_hp)
+        if g.boss.hp <= 220 { g.boss.hp = g.boss.max_hp }
+    } else {
+        g.boss.hp = clamp_i32(g.boss.hp - hp_dmg, 0, g.boss.max_hp)
+    }
+    g.boss.hurt_flash = 6
+    if !is_riposte {
+        let cap_dojo = g.boss.kind == BOSS_DOJO && g.dojo_behavior == DOJO_GUIDED && g.tut_step < 6
+        let max_p = if cap_dojo { g.boss.max_posture - 15 } else { g.boss.max_posture }
+        g.boss.posture = clamp_i32(g.boss.posture + posture_dmg, 0, max_p)
+        g.boss.posture_hold = 160
+    }
+    if g.boss.kind != BOSS_DOJO && g.boss.hp <= 0 {
+        boss_enter(mut g, B_DEAD, 90)
+        g.boss.vx = 0
+        g.boss.vy = 0
+        g.boss.armor = 0
+        g.boss.tele_kind = TELE_NONE
+        emit_sfx(mut g, SFX_BOSS_DIE)
+        add_shake(mut g, 12)
+        add_flash(mut g, FLASH_RIPOSTE, 16)
+        spawn_burst(mut g, VFX_SHATTER, g.boss.x, g.boss.y - 18 * SCALE, 12, 56, 26)
+        g.hitstop = 10
+        return
+    }
+    // Phase 2 transition at 50% HP
+    if g.boss.kind != BOSS_DOJO && g.boss.phase == 1 && g.boss.hp <= g.boss.max_hp / 2 {
+        g.boss.phase = 2
+        boss_enter(mut g, B_PHASE_SHIFT, 48)
+        g.boss.vx = 0
+        g.boss.vy = 0
+        g.boss.posture = g.boss.posture / 2
+        g.boss.tele_kind = TELE_NONE
+        if g.boss.kind == BOSS_KALDOR { g.boss.armor = 2 }
+        emit_sfx(mut g, SFX_PHASE)
+        add_shake(mut g, 10)
+        add_flash(mut g, FLASH_PHASE, 16)
+        spawn_burst(mut g, VFX_VIOLET_BLINK, g.boss.x, g.boss.y - 18 * SCALE, 12, 52, 24)
+        g.hitstop = 6
+        return
+    }
+    // Posture Break -> Generous Stagger Window!
+    if !is_riposte && g.boss.state != B_STAGGERED && g.boss.posture >= g.boss.max_posture {
+        g.boss.posture = g.boss.max_posture
+        g.boss.armor = 0
+        g.boss.tele_kind = TELE_NONE
+        let stag_dur = if g.boss.kind == BOSS_DOJO { 240 } else { 150 }
+        boss_enter(mut g, B_STAGGERED, stag_dur)
+        g.boss.vx = -g.boss.facing * 20
+        g.boss.vy = 0
+        emit_sfx(mut g, SFX_BREAK)
+        add_shake(mut g, 10)
+        add_flash(mut g, FLASH_PARRY, 12)
+        spawn_burst(mut g, VFX_SHATTER, hit_x, hit_y, 12, 54, 24)
+        spawn_dmgnum(mut g, g.boss.x, g.boss.y - 36 * SCALE, 0, DMG_BREAK)
+        g.hitstop = 8
+    }
+}
+
+priv fn pick_dojo_attack(mut g: Game) {
+    g.tut_dodged = false
+    let beh = g.dojo_behavior
+    if beh == DOJO_PASSIVE {
+        g.boss.ai_cd = 30
+        return
+    }
+    if beh == DOJO_PARRY {
+        g.boss.attack_id = 0
+        boss_enter(mut g, B_WINDUP_PARRY, 28)
+        return
+    }
+    if beh == DOJO_ORBS {
+        g.boss.attack_id = 1
+        boss_enter(mut g, B_WINDUP_PARRY, 24)
+        return
+    }
+    if beh == DOJO_CRIMSON {
+        g.boss.attack_id = 2
+        boss_enter(mut g, B_WINDUP_CRIMSON, 38)
+        emit_sfx(mut g, SFX_CRIMSON)
+        add_flash(mut g, FLASH_CRIMSON, 6)
+        return
+    }
+    if beh == DOJO_SHOCKWAVE {
+        g.boss.attack_id = 3
+        boss_enter(mut g, B_WINDUP_PARRY, 26)
+        return
+    }
+    if beh == DOJO_ARMOR {
+        g.boss.armor = 2
+        g.boss.attack_id = 4
+        boss_enter(mut g, B_GUARD, 46)
+        return
+    }
+    if beh == DOJO_MIXED {
+        let next_a = (g.boss.last_attack + 1) % 5
+        g.boss.last_attack = next_a
+        g.boss.attack_id = next_a
+        if next_a == 0 {
+            boss_enter(mut g, B_WINDUP_PARRY, 26)
+        } else if next_a == 1 {
+            boss_enter(mut g, B_WINDUP_PARRY, 24)
+        } else if next_a == 2 {
+            boss_enter(mut g, B_WINDUP_CRIMSON, 38)
+            emit_sfx(mut g, SFX_CRIMSON)
+            add_flash(mut g, FLASH_CRIMSON, 6)
+        } else if next_a == 3 {
+            boss_enter(mut g, B_WINDUP_PARRY, 26)
+        } else {
+            g.boss.armor = 1
+            boss_enter(mut g, B_GUARD, 44)
+        }
+        return
+    }
+
+    // Guided 7-Lesson Path
+    if g.tut_step == 0 {
+        // Lesson 1: 4-hit Finisher / Charged Slash (dummy waits patiently)
+        g.boss.ai_cd = 30
+    } else if g.tut_step == 1 {
+        // Lesson 2: Perfect Parry & Flash Counter
+        g.boss.attack_id = 0
+        boss_enter(mut g, B_WINDUP_PARRY, 28)
+    } else if g.tut_step == 2 {
+        // Lesson 3: Spell Reflection
+        g.boss.attack_id = 1
+        boss_enter(mut g, B_WINDUP_PARRY, 26)
+    } else if g.tut_step == 3 {
+        // Lesson 4: Phase-Dash through Crimson
+        g.boss.attack_id = 2
+        boss_enter(mut g, B_WINDUP_CRIMSON, 38)
+        emit_sfx(mut g, SFX_CRIMSON)
+        add_flash(mut g, FLASH_CRIMSON, 6)
+    } else if g.tut_step == 4 {
+        // Lesson 5: Jump & Down-Thrust Pogo over floor shockwave!
+        g.boss.attack_id = 3
+        boss_enter(mut g, B_WINDUP_PARRY, 26)
+    } else if g.tut_step == 5 {
+        // Lesson 6: Arcane Arts & Armor Break!
+        g.boss.armor = 1
+        g.boss.attack_id = 4
+        boss_enter(mut g, B_GUARD, 48)
+    } else if g.tut_step == 6 {
+        // Lesson 7: Posture Break & Runic Riposte
+        if g.boss.posture < 78 { g.boss.posture = 78 }
+        g.boss.attack_id = 0
+        boss_enter(mut g, B_WINDUP_PARRY, 28)
+    } else {
+        // Free Spar (Step 7)
+        let next_a = (g.boss.last_attack + 1) % 5
+        g.boss.last_attack = next_a
+        g.boss.attack_id = next_a
+        if next_a == 2 {
+            boss_enter(mut g, B_WINDUP_CRIMSON, 36)
+            emit_sfx(mut g, SFX_CRIMSON)
+            add_flash(mut g, FLASH_CRIMSON, 6)
+        } else if next_a == 4 {
+            g.boss.armor = 1
+            boss_enter(mut g, B_GUARD, 44)
+        } else {
+            boss_enter(mut g, B_WINDUP_PARRY, 26)
+        }
+    }
+}
+
+priv fn pick_boss_attack(mut g: Game) {
+    boss_face_player(mut g)
+    if g.boss.kind == BOSS_DOJO {
+        pick_dojo_attack(mut g)
+        return
+    }
+    let dist = abs_i32(g.player.x - g.boss.x)
+    let r = rng_range(mut g, 100)
+    let atk: i32 = 0
+
+    if g.boss.kind == BOSS_VEYR {
+        if dist > 115 * SCALE {
+            if r < 38 { atk = 2 } else if r < 70 { atk = 1 } else { atk = 3 }
+        } else {
+            if r < 42 { atk = 0 } else if r < 68 { atk = 1 } else if r < 85 { atk = 2 } else { atk = 3 }
+        }
+        if atk == g.boss.last_attack { atk = (atk + 1) % 4 }
+        g.boss.last_attack = atk
+        g.boss.attack_id = atk
+        g.boss.sub_step = 0
+        if atk == 0 {
+            let w = if g.boss.phase == 2 { 24 } else { 28 }
+            boss_enter(mut g, B_WINDUP_PARRY, w)
+        } else if atk == 1 {
+            boss_enter(mut g, B_WINDUP_PARRY, 20)
+        } else if atk == 2 {
+            let w = if g.boss.phase == 2 { 34 } else { 38 }
+            boss_enter(mut g, B_WINDUP_CRIMSON, w)
+            emit_sfx(mut g, SFX_CRIMSON)
+            add_flash(mut g, FLASH_CRIMSON, 6)
+        } else {
+            let w = if g.boss.phase == 2 { 24 } else { 26 }
+            boss_enter(mut g, B_WINDUP_PARRY, w)
+        }
+    } else if g.boss.kind == BOSS_SERAPHINA {
+        if dist < 68 * SCALE {
+            if r < 38 { atk = 3 } else if r < 68 { atk = 1 } else if r < 86 { atk = 2 } else { atk = 0 }
+        } else {
+            if r < 38 { atk = 0 } else if r < 66 { atk = 1 } else if r < 86 { atk = 2 } else { atk = 3 }
+        }
+        if atk == g.boss.last_attack { atk = (atk + 1) % 4 }
+        g.boss.last_attack = atk
+        g.boss.attack_id = atk
+        g.boss.sub_step = 0
+        if atk == 0 {
+            boss_enter(mut g, B_WINDUP_PARRY, 26)
+        } else if atk == 1 {
+            // Paint clear destination rune BEFORE appearing!
+            let behind = clamp_i32(g.player.x - g.player.facing * 42 * SCALE, WALL_L + 22 * SCALE, WALL_R - 22 * SCALE)
+            g.boss.tele_kind = TELE_BLINK
+            g.boss.tele_x = behind
+            g.boss.tele_y = FLOOR_Y - 12 * SCALE
+            boss_enter(mut g, B_VANISH, 24)
+            spawn_burst(mut g, VFX_VIOLET_BLINK, g.boss.x, g.boss.y - 16 * SCALE, 8, 40, 16)
+            emit_sfx(mut g, SFX_BLINK)
+        } else if atk == 2 {
+            // Fair Crimson Starfall Pillars with guaranteed safe lanes!
+            let px = clamp_i32(g.player.x, WALL_L + 26 * SCALE, WALL_R - 26 * SCALE)
+            g.boss.tele_kind = TELE_PILLAR
+            g.boss.tele_x = px
+            let dir1 = if px > ARENA_W / 2 { -1 } else { 1 }
+            g.boss.tele_x2 = clamp_i32(px + dir1 * 62 * SCALE, WALL_L + 24 * SCALE, WALL_R - 24 * SCALE)
+            g.boss.tele_x3 = clamp_i32(px + dir1 * 124 * SCALE, WALL_L + 24 * SCALE, WALL_R - 24 * SCALE)
+            g.boss.tele_y = FLOOR_Y
+            let w = if g.boss.phase == 2 { 36 } else { 40 }
+            boss_enter(mut g, B_WINDUP_CRIMSON, w)
+            emit_sfx(mut g, SFX_CRIMSON)
+            add_flash(mut g, FLASH_CRIMSON, 6)
+        } else {
+            boss_enter(mut g, B_WINDUP_PARRY, 24)
+        }
+    } else if g.boss.kind == BOSS_KALDOR {
+        if dist > 115 * SCALE {
+            if r < 34 { atk = 2 } else if r < 68 { atk = 3 } else { atk = 1 }
+        } else {
+            if r < 36 { atk = 0 } else if r < 64 { atk = 1 } else if r < 82 { atk = 2 } else { atk = 3 }
+        }
+        if atk == g.boss.last_attack { atk = (atk + 1) % 4 }
+        g.boss.last_attack = atk
+        g.boss.attack_id = atk
+        g.boss.sub_step = 0
+        if atk == 0 {
+            // Runic Bulwark Stance (teaches Charged Cleave / Arts armor break!)
+            g.boss.armor = if g.boss.phase == 2 { 2 } else { 1 }
+            boss_enter(mut g, B_GUARD, 42)
+            emit_sfx(mut g, SFX_WARD)
+        } else if atk == 1 {
+            // Seismic Stomp + Shatter Orb
+            boss_enter(mut g, B_WINDUP_PARRY, 28)
+        } else if atk == 2 {
+            // Crimson Battering Ram (Dash through OR Pogo off!)
+            let w = if g.boss.phase == 2 { 36 } else { 40 }
+            boss_enter(mut g, B_WINDUP_CRIMSON, w)
+            emit_sfx(mut g, SFX_CRIMSON)
+            add_flash(mut g, FLASH_CRIMSON, 6)
+        } else {
+            // Meteor Hammer Drop (clear floor target ring!)
+            g.boss.tele_kind = TELE_METEOR
+            g.boss.tele_x = clamp_i32(g.player.x, WALL_L + 32 * SCALE, WALL_R - 32 * SCALE)
+            g.boss.tele_y = FLOOR_Y
+            boss_enter(mut g, B_WINDUP_PARRY, 22)
+        }
+    } else {
+        // BOSS_MALAKOR: Eclipse Sovereign
+        if g.boss.phase == 2 && r < 28 && g.boss.last_attack != 3 {
+            atk = 3
+        } else if dist > 110 * SCALE {
+            if r < 40 { atk = 1 } else if r < 72 { atk = 2 } else { atk = 0 }
+        } else {
+            if r < 44 { atk = 0 } else if r < 72 { atk = 2 } else { atk = 1 }
+        }
+        if atk == g.boss.last_attack {
+            let max_a = if g.boss.phase == 2 { 4 } else { 3 }
+            atk = (atk + 1) % max_a
+        }
+        g.boss.last_attack = atk
+        g.boss.attack_id = atk
+        g.boss.sub_step = 0
+        if atk == 0 {
+            let w = if g.boss.phase == 2 { 22 } else { 25 }
+            boss_enter(mut g, B_WINDUP_PARRY, w)
+        } else if atk == 1 {
+            boss_enter(mut g, B_WINDUP_PARRY, 26)
+        } else if atk == 2 {
+            let w = if g.boss.phase == 2 { 34 } else { 38 }
+            boss_enter(mut g, B_WINDUP_CRIMSON, w)
+            emit_sfx(mut g, SFX_CRIMSON)
+            add_flash(mut g, FLASH_CRIMSON, 6)
+        } else {
+            // Sovereign Ascension (visible center sky blink rune!)
+            g.boss.armor = 1
+            g.boss.tele_kind = TELE_BLINK
+            g.boss.tele_x = ARENA_W / 2
+            g.boss.tele_y = 66 * SCALE
+            boss_enter(mut g, B_VANISH, 20)
+            spawn_burst(mut g, VFX_VIOLET_BLINK, g.boss.x, g.boss.y - 20 * SCALE, 10, 44, 18)
+            emit_sfx(mut g, SFX_BLINK)
+        }
+    }
+}
+
+priv fn step_veyr(mut g: Game) {
+    let atk = g.boss.attack_id
+    let st = g.boss.state
+    let t = g.boss.state_t
+    let dur = g.boss.state_dur
+
+    if atk == 0 {
+        // Forge Cadence: 2-hit (P2: 3-hit) rhythmic parryable cleaves
+        if st == B_WINDUP_PARRY {
+            if t < 8 { boss_face_player(mut g) }
+            let dist = abs_i32(g.player.x - g.boss.x)
+            if dist > 40 * SCALE {
+                g.boss.vx = g.boss.facing * 24
+            } else {
+                g.boss.vx = g.boss.vx * 3 / 4
+            }
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 7)
+                g.boss.vx = g.boss.facing * 40
+                emit_sfx(mut g, SFX_SLASH)
+            }
+        } else if st == B_ATTACK_PARRY {
+            g.boss.vx = g.boss.vx * 3 / 4
+            let reach = if g.boss.sub_step == 2 { 48 * SCALE } else { 42 * SCALE }
+            let hx = if g.boss.facing > 0 { g.boss.x - 4 * SCALE } else { g.boss.x - reach + 4 * SCALE }
+            let weight = if g.boss.sub_step == 2 { 34 } else { 28 }
+            boss_set_hitbox(mut g, 1, hx, g.boss.y - 32 * SCALE, reach, 34 * SCALE, weight)
+            if t >= dur {
+                let max_hits = if g.boss.phase == 2 { 3 } else { 2 }
+                if g.boss.sub_step + 1 < max_hits {
+                    g.boss.sub_step += 1
+                    boss_face_player(mut g)
+                    let next_w = if g.boss.sub_step == 2 { 19 } else { 16 }
+                    boss_enter(mut g, B_WINDUP_PARRY, next_w)
+                } else {
+                    boss_enter(mut g, B_RECOVER, 34)
+                }
+            }
+        }
+    } else if atk == 1 {
+        // Anvil Leap & Magma Tremor (teaches Jump/Pogo!)
+        if st == B_WINDUP_PARRY {
+            if g.boss.sub_step == 0 {
+                boss_face_player(mut g)
+                g.boss.vx = 0
+                if t >= dur {
+                    g.boss.sub_step = 1
+                    boss_enter(mut g, B_WINDUP_PARRY, 26)
+                    let dx = clamp_i32(g.player.x - g.boss.x, -115 * SCALE, 115 * SCALE)
+                    g.boss.vx = dx / 24
+                    g.boss.vy = -88
+                    emit_sfx(mut g, SFX_JUMP)
+                }
+            } else {
+                g.boss.vy += 7
+                if g.boss.y >= FLOOR_Y && g.boss.vy > 0 {
+                    g.boss.y = FLOOR_Y
+                    g.boss.vy = 0
+                    g.boss.vx = 0
+                    boss_enter(mut g, B_ATTACK_PARRY, 8)
+                    emit_sfx(mut g, SFX_HEAVY_HIT)
+                    add_shake(mut g, 7)
+                    spawn_burst(mut g, VFX_EMBER, g.boss.x, FLOOR_Y - 4 * SCALE, 10, 44, 18)
+                    // Twin pogoable ground shockwaves!
+                    spawn_proj(mut g, PROJ_SHOCKWAVE, 1, g.boss.x - 14 * SCALE, FLOOR_Y - 7 * SCALE, -46, 0, 10 * SCALE, 75, 1, 0, false, true)
+                    spawn_proj(mut g, PROJ_SHOCKWAVE, 1, g.boss.x + 14 * SCALE, FLOOR_Y - 7 * SCALE, 46, 0, 10 * SCALE, 75, 1, 0, false, true)
+                }
+            }
+        } else if st == B_ATTACK_PARRY {
+            boss_set_hitbox(mut g, 1, g.boss.x - 32 * SCALE, FLOOR_Y - 26 * SCALE, 64 * SCALE, 28 * SCALE, 32)
+            if t >= dur {
+                boss_enter(mut g, B_RECOVER, 36)
+            }
+        }
+    } else if atk == 2 {
+        // Crimson Charge (UNPARRYABLE -> Phase-Dash through!)
+        if st == B_WINDUP_CRIMSON {
+            if t < 12 { boss_face_player(mut g) }
+            g.boss.vx = -g.boss.facing * 5
+            if t % 5 == 0 {
+                spawn_vfx(mut g, VFX_BLOOD_RED, g.boss.x, g.boss.y - 16 * SCALE, -g.boss.facing * 18, -12, 12)
+            }
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_CRIMSON, 17)
+                g.boss.vx = g.boss.facing * 102
+                emit_sfx(mut g, SFX_DASH)
+                add_shake(mut g, 5)
+            }
+        } else if st == B_ATTACK_CRIMSON {
+            if t % 2 == 0 {
+                spawn_ghost(mut g, g.boss.x, g.boss.y, g.boss.facing, 10, 1)
+            }
+            let hx = if g.boss.facing > 0 { g.boss.x - 6 * SCALE } else { g.boss.x - 38 * SCALE }
+            boss_set_hitbox(mut g, 2, hx, g.boss.y - 26 * SCALE, 44 * SCALE, 26 * SCALE, 0)
+            if t >= dur {
+                g.boss.vx = g.boss.facing * 18
+                boss_enter(mut g, B_RECOVER, 36)
+            }
+        }
+    } else {
+        // Cinder Arc (reflectable!)
+        if st == B_WINDUP_PARRY {
+            boss_face_player(mut g)
+            g.boss.vx = 0
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 8)
+                emit_sfx(mut g, SFX_CAST)
+                spawn_proj(mut g, PROJ_CINDER_WAVE, 1, g.boss.x + g.boss.facing * 16 * SCALE, FLOOR_Y - 14 * SCALE, g.boss.facing * 54, 0, 11 * SCALE, 95, 1, 32, true, false)
+            }
+        } else if st == B_ATTACK_PARRY {
+            if t >= dur {
+                if g.boss.phase == 2 && g.boss.sub_step == 0 {
+                    g.boss.sub_step = 1
+                    boss_enter(mut g, B_WINDUP_PARRY, 18)
+                } else {
+                    boss_enter(mut g, B_RECOVER, 32)
+                }
+            }
+        }
+    }
+}
+
+priv fn step_seraphina(mut g: Game) {
+    let atk = g.boss.attack_id
+    let st = g.boss.state
+    let t = g.boss.state_t
+    let dur = g.boss.state_dur
+
+    // Gentle levitation when not in aerial waltz
+    let hover_y = if atk == 3 { FLOOR_Y - 26 * SCALE } else { FLOOR_Y - 12 * SCALE }
+    if st != B_VANISH {
+        if g.boss.y < hover_y { g.boss.y += 6 } else if g.boss.y > hover_y { g.boss.y -= 6 }
+    }
+
+    if atk == 0 {
+        // Astral Volley: 3 (P2: 4) spaced reflectable orbs!
+        if st == B_WINDUP_PARRY {
+            boss_face_player(mut g)
+            g.boss.vx = 0
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 6)
+                emit_sfx(mut g, SFX_CAST)
+                let dx = g.player.x - g.boss.x
+                let dy = (g.player.y - 14 * SCALE) - (g.boss.y - 16 * SCALE)
+                let mag = abs_i32(dx) + abs_i32(dy)
+                let m = if mag > 0 { mag } else { 1 }
+                let ovx = dx * 52 / m
+                let ovy = dy * 52 / m
+                spawn_proj(mut g, PROJ_ARCANE_ORB, 1, g.boss.x + g.boss.facing * 12 * SCALE, g.boss.y - 16 * SCALE, ovx, ovy, 9 * SCALE, 110, 1, 32, true, true)
+            }
+        } else if st == B_ATTACK_PARRY {
+            if t >= dur {
+                let count = if g.boss.phase == 2 { 4 } else { 3 }
+                if g.boss.sub_step + 1 < count {
+                    g.boss.sub_step += 1
+                    boss_enter(mut g, B_WINDUP_PARRY, 16)
+                } else {
+                    boss_enter(mut g, B_RECOVER, 36)
+                }
+            }
+        }
+    } else if atk == 1 {
+        // Mirage Blink & Cross-Slash (destination rune shown 24f in advance!)
+        if st == B_VANISH {
+            g.boss.vx = 0
+            if t >= dur {
+                g.boss.x = g.boss.tele_x
+                g.boss.y = g.boss.tele_y
+                g.boss.tele_kind = TELE_NONE
+                boss_face_player(mut g)
+                spawn_burst(mut g, VFX_VIOLET_BLINK, g.boss.x, g.boss.y - 16 * SCALE, 9, 42, 16)
+                emit_sfx(mut g, SFX_BLINK)
+                let w = if g.boss.phase == 2 { 20 } else { 24 }
+                boss_enter(mut g, B_WINDUP_PARRY, w)
+            }
+        } else if st == B_WINDUP_PARRY {
+            boss_face_player(mut g)
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 7)
+                g.boss.vx = g.boss.facing * 44
+                emit_sfx(mut g, SFX_SLASH)
+            }
+        } else if st == B_ATTACK_PARRY {
+            g.boss.vx = g.boss.vx * 3 / 4
+            let hx = if g.boss.facing > 0 { g.boss.x - 4 * SCALE } else { g.boss.x - 42 * SCALE }
+            boss_set_hitbox(mut g, 1, hx, g.boss.y - 30 * SCALE, 46 * SCALE, 34 * SCALE, 32)
+            if t >= dur {
+                if g.boss.phase == 2 && g.boss.sub_step == 0 {
+                    g.boss.sub_step = 1
+                    let behind = clamp_i32(g.player.x - g.player.facing * 42 * SCALE, WALL_L + 22 * SCALE, WALL_R - 22 * SCALE)
+                    g.boss.tele_kind = TELE_BLINK
+                    g.boss.tele_x = behind
+                    g.boss.tele_y = FLOOR_Y - 12 * SCALE
+                    boss_enter(mut g, B_VANISH, 20)
+                } else {
+                    boss_enter(mut g, B_RECOVER, 36)
+                }
+            }
+        }
+    } else if atk == 2 {
+        // Starfall Pillars (UNPARRYABLE columns with guaranteed safe lanes!)
+        if st == B_WINDUP_CRIMSON {
+            g.boss.vx = 0
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_CRIMSON, 14)
+                emit_sfx(mut g, SFX_CAST)
+                add_shake(mut g, 7)
+                spawn_proj(mut g, PROJ_CRIMSON_PILLAR, 1, g.boss.tele_x, FLOOR_Y - 22 * SCALE, 0, 0, 12 * SCALE, 18, 1, 0, false, false)
+                spawn_proj(mut g, PROJ_CRIMSON_PILLAR, 1, g.boss.tele_x2, FLOOR_Y - 22 * SCALE, 0, 0, 12 * SCALE, 18, 1, 0, false, false)
+                if g.boss.phase == 2 {
+                    spawn_proj(mut g, PROJ_CRIMSON_PILLAR, 1, g.boss.tele_x3, FLOOR_Y - 22 * SCALE, 0, 0, 12 * SCALE, 18, 1, 0, false, false)
+                }
+                g.boss.tele_kind = TELE_NONE
+            }
+        } else if st == B_ATTACK_CRIMSON {
+            if t >= dur {
+                boss_enter(mut g, B_RECOVER, 38)
+            }
+        }
+    } else {
+        // Aerial Crescent Waltz (rewards Up-Slash / Air Slash / Pogo!)
+        if st == B_WINDUP_PARRY {
+            if t < 8 { boss_face_player(mut g) }
+            g.boss.vx = 0
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 12)
+                g.boss.vx = g.boss.facing * 70
+                emit_sfx(mut g, SFX_SLASH)
+            }
+        } else if st == B_ATTACK_PARRY {
+            if t % 3 == 0 { spawn_ghost(mut g, g.boss.x, g.boss.y, g.boss.facing, 8, 1) }
+            let hx = if g.boss.facing > 0 { g.boss.x - 6 * SCALE } else { g.boss.x - 36 * SCALE }
+            boss_set_hitbox(mut g, 1, hx, g.boss.y - 26 * SCALE, 42 * SCALE, 32 * SCALE, 28)
+            if t >= dur {
+                g.boss.vx = 0
+                if g.boss.sub_step == 0 {
+                    g.boss.sub_step = 1
+                    boss_face_player(mut g)
+                    boss_enter(mut g, B_WINDUP_PARRY, 18)
+                } else {
+                    boss_enter(mut g, B_RECOVER, 36)
+                }
+            }
+        }
+    }
+}
+
+priv fn step_kaldor(mut g: Game) {
+    let atk = g.boss.attack_id
+    let st = g.boss.state
+    let t = g.boss.state_t
+    let dur = g.boss.state_dur
+
+    if atk == 0 {
+        // Runic Bulwark Stance (Break armor with Charged Cleave / Arts!) -> Heavy Hammer Cleave
+        if st == B_GUARD {
+            boss_face_player(mut g)
+            let dist = abs_i32(g.player.x - g.boss.x)
+            if dist > 48 * SCALE {
+                g.boss.vx = g.boss.facing * 14
+            } else {
+                g.boss.vx = 0
+            }
+            if t >= dur {
+                // Transition from guard into heavy 2-beat hammer swing
+                boss_enter(mut g, B_WINDUP_PARRY, 26)
+            }
+        } else if st == B_WINDUP_PARRY {
+            if t < 8 { boss_face_player(mut g) }
+            g.boss.vx = g.boss.vx * 3 / 4
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 8)
+                g.boss.vx = g.boss.facing * 36
+                emit_sfx(mut g, SFX_SLASH)
+                add_shake(mut g, 4)
+            }
+        } else if st == B_ATTACK_PARRY {
+            g.boss.vx = g.boss.vx * 3 / 4
+            let hx = if g.boss.facing > 0 { g.boss.x - 4 * SCALE } else { g.boss.x - 48 * SCALE }
+            boss_set_hitbox(mut g, 1, hx, g.boss.y - 36 * SCALE, 52 * SCALE, 38 * SCALE, 34)
+            if t >= dur {
+                if g.boss.sub_step == 0 {
+                    g.boss.sub_step = 1
+                    boss_face_player(mut g)
+                    boss_enter(mut g, B_WINDUP_PARRY, 20)
+                } else {
+                    boss_enter(mut g, B_RECOVER, 38)
+                }
+            }
+        }
+    } else if atk == 1 {
+        // Seismic Stomp + Shatter Orb (teaches Pogo + Spell Reflect!)
+        if st == B_WINDUP_PARRY {
+            boss_face_player(mut g)
+            g.boss.vx = 0
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 8)
+                emit_sfx(mut g, SFX_HEAVY_HIT)
+                add_shake(mut g, 8)
+                spawn_burst(mut g, VFX_EMBER, g.boss.x, FLOOR_Y - 4 * SCALE, 10, 46, 18)
+                spawn_proj(mut g, PROJ_SHOCKWAVE, 1, g.boss.x - 16 * SCALE, FLOOR_Y - 7 * SCALE, -46, 0, 10 * SCALE, 80, 1, 0, false, true)
+                spawn_proj(mut g, PROJ_SHOCKWAVE, 1, g.boss.x + 16 * SCALE, FLOOR_Y - 7 * SCALE, 46, 0, 10 * SCALE, 80, 1, 0, false, true)
+                // Also launch a slow glowing Shatter Orb (reflect it to break armor!)
+                spawn_proj(mut g, PROJ_SHATTER_ORB, 1, g.boss.x + g.boss.facing * 14 * SCALE, FLOOR_Y - 22 * SCALE, g.boss.facing * 44, 0, 10 * SCALE, 110, 1, 36, true, true)
+            }
+        } else if st == B_ATTACK_PARRY {
+            if t >= dur {
+                if g.boss.phase == 2 && g.boss.sub_step == 0 {
+                    g.boss.sub_step = 1
+                    boss_enter(mut g, B_WINDUP_PARRY, 22)
+                } else {
+                    boss_enter(mut g, B_RECOVER, 36)
+                }
+            }
+        }
+    } else if atk == 2 {
+        // Crimson Battering Ram (Dash through OR Pogo off his iron back!)
+        if st == B_WINDUP_CRIMSON {
+            if t < 12 { boss_face_player(mut g) }
+            g.boss.vx = -g.boss.facing * 4
+            if t % 5 == 0 {
+                spawn_vfx(mut g, VFX_BLOOD_RED, g.boss.x, g.boss.y - 18 * SCALE, -g.boss.facing * 16, -10, 12)
+            }
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_CRIMSON, 20)
+                g.boss.vx = g.boss.facing * 94
+                emit_sfx(mut g, SFX_DASH)
+                add_shake(mut g, 6)
+            }
+        } else if st == B_ATTACK_CRIMSON {
+            if t % 2 == 0 { spawn_ghost(mut g, g.boss.x, g.boss.y, g.boss.facing, 10, 1) }
+            let hx = if g.boss.facing > 0 { g.boss.x - 8 * SCALE } else { g.boss.x - 40 * SCALE }
+            boss_set_hitbox(mut g, 2, hx, g.boss.y - 28 * SCALE, 48 * SCALE, 28 * SCALE, 0)
+            if t >= dur {
+                g.boss.vx = g.boss.facing * 14
+                boss_enter(mut g, B_RECOVER, 38)
+            }
+        }
+    } else {
+        // Meteor Hammer Drop (clear target ring -> huge 44f stuck hammer punish!)
+        if st == B_WINDUP_PARRY {
+            if g.boss.sub_step == 0 {
+                g.boss.vx = 0
+                if t >= dur {
+                    g.boss.sub_step = 1
+                    boss_enter(mut g, B_VANISH, 32)
+                    g.boss.tele_kind = TELE_METEOR
+                    g.boss.tele_x = clamp_i32(g.player.x, WALL_L + 32 * SCALE, WALL_R - 32 * SCALE)
+                    g.boss.tele_y = FLOOR_Y
+                    emit_sfx(mut g, SFX_JUMP)
+                }
+            }
+        } else if st == B_VANISH {
+            // Track target ring gently during first 12 frames, then lock it cleanly!
+            if t < 12 {
+                g.boss.tele_x = clamp_i32(g.player.x, WALL_L + 32 * SCALE, WALL_R - 32 * SCALE)
+            }
+            if t >= dur {
+                g.boss.x = g.boss.tele_x
+                g.boss.y = FLOOR_Y - 56 * SCALE
+                g.boss.vy = 78
+                g.boss.vx = 0
+                g.boss.tele_kind = TELE_NONE
+                boss_enter(mut g, B_ATTACK_PARRY, 16)
+            }
+        } else if st == B_ATTACK_PARRY {
+            g.boss.vy += 8
+            if g.boss.y >= FLOOR_Y {
+                g.boss.y = FLOOR_Y
+                if g.boss.sub_step == 1 {
+                    g.boss.sub_step = 2
+                    emit_sfx(mut g, SFX_HEAVY_HIT)
+                    add_shake(mut g, 10)
+                    spawn_burst(mut g, VFX_EMBER, g.boss.x, FLOOR_Y - 4 * SCALE, 12, 52, 20)
+                    spawn_proj(mut g, PROJ_SHOCKWAVE, 1, g.boss.x - 16 * SCALE, FLOOR_Y - 7 * SCALE, -48, 0, 10 * SCALE, 85, 1, 0, false, true)
+                    spawn_proj(mut g, PROJ_SHOCKWAVE, 1, g.boss.x + 16 * SCALE, FLOOR_Y - 7 * SCALE, 48, 0, 10 * SCALE, 85, 1, 0, false, true)
+                }
+                boss_set_hitbox(mut g, 1, g.boss.x - 38 * SCALE, FLOOR_Y - 30 * SCALE, 76 * SCALE, 32 * SCALE, 38)
+            }
+            if t >= dur {
+                // Hammer stuck in stone -> huge 44f punish opening!
+                boss_enter(mut g, B_RECOVER, 44)
+            }
+        }
+    }
+}
+
+priv fn step_malakor(mut g: Game) {
+    let atk = g.boss.attack_id
+    let st = g.boss.state
+    let t = g.boss.state_t
+    let dur = g.boss.state_dur
+
+    if atk == 0 {
+        // Eclipse Cadence: 3-hit (P2: 4-hit) Sekiro rhythm sword-dance
+        if st == B_WINDUP_PARRY {
+            if t < 8 { boss_face_player(mut g) }
+            let dist = abs_i32(g.player.x - g.boss.x)
+            if dist > 38 * SCALE {
+                g.boss.vx = g.boss.facing * 26
+            } else {
+                g.boss.vx = g.boss.vx * 3 / 4
+            }
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 6)
+                g.boss.vx = g.boss.facing * 46
+                emit_sfx(mut g, SFX_SLASH)
+            }
+        } else if st == B_ATTACK_PARRY {
+            g.boss.vx = g.boss.vx * 3 / 4
+            let reach = if g.boss.sub_step >= 2 { 48 * SCALE } else { 42 * SCALE }
+            let hx = if g.boss.facing > 0 { g.boss.x - 4 * SCALE } else { g.boss.x - reach + 4 * SCALE }
+            let weight = if g.boss.sub_step >= 2 { 32 } else { 24 }
+            boss_set_hitbox(mut g, 1, hx, g.boss.y - 34 * SCALE, reach, 36 * SCALE, weight)
+            if t >= dur {
+                let max_h = if g.boss.phase == 2 { 4 } else { 3 }
+                if g.boss.sub_step + 1 < max_h {
+                    g.boss.sub_step += 1
+                    boss_face_player(mut g)
+                    // Musical cadence: quick, quick, deliberate pause, finisher!
+                    let next_w = if g.boss.sub_step == 2 { 20 } else { 15 }
+                    boss_enter(mut g, B_WINDUP_PARRY, next_w)
+                } else {
+                    boss_enter(mut g, B_RECOVER, 38)
+                }
+            }
+        }
+    } else if atk == 1 {
+        // Twin Void Crescents (2, P2: 3 reflectable waves)
+        if st == B_WINDUP_PARRY {
+            boss_face_player(mut g)
+            g.boss.vx = 0
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 7)
+                emit_sfx(mut g, SFX_CAST)
+                let h_off = if g.boss.sub_step == 1 { 26 * SCALE } else { 14 * SCALE }
+                spawn_proj(mut g, PROJ_VOID_CRESCENT, 1, g.boss.x + g.boss.facing * 14 * SCALE, FLOOR_Y - h_off, g.boss.facing * 56, 0, 11 * SCALE, 95, 1, 34, true, false)
+            }
+        } else if st == B_ATTACK_PARRY {
+            if t >= dur {
+                let max_w = if g.boss.phase == 2 { 3 } else { 2 }
+                if g.boss.sub_step + 1 < max_w {
+                    g.boss.sub_step += 1
+                    boss_enter(mut g, B_WINDUP_PARRY, 16)
+                } else {
+                    boss_enter(mut g, B_RECOVER, 34)
+                }
+            }
+        }
+    } else if atk == 2 {
+        // Crimson Guillotine + Pogoable Void Tremor (Dash through + Pogo!)
+        if st == B_WINDUP_CRIMSON {
+            if t < 12 { boss_face_player(mut g) }
+            let dist = abs_i32(g.player.x - g.boss.x)
+            if t > 14 && dist > 30 * SCALE {
+                g.boss.vx = g.boss.facing * 36
+            } else {
+                g.boss.vx = 0
+            }
+            if t % 4 == 0 {
+                spawn_vfx(mut g, VFX_BLOOD_RED, g.boss.x, g.boss.y - 26 * SCALE, 0, -18, 12)
+            }
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_CRIMSON, 10)
+                g.boss.vx = g.boss.facing * 20
+                emit_sfx(mut g, SFX_HEAVY_HIT)
+                add_shake(mut g, 9)
+                spawn_proj(mut g, PROJ_SHOCKWAVE, 1, g.boss.x - 16 * SCALE, FLOOR_Y - 7 * SCALE, -48, 0, 10 * SCALE, 80, 1, 0, false, true)
+                spawn_proj(mut g, PROJ_SHOCKWAVE, 1, g.boss.x + 16 * SCALE, FLOOR_Y - 7 * SCALE, 48, 0, 10 * SCALE, 80, 1, 0, false, true)
+            }
+        } else if st == B_ATTACK_CRIMSON {
+            g.boss.vx = g.boss.vx * 3 / 4
+            let hx = if g.boss.facing > 0 { g.boss.x - 8 * SCALE } else { g.boss.x - 42 * SCALE }
+            boss_set_hitbox(mut g, 2, hx, g.boss.y - 36 * SCALE, 50 * SCALE, 36 * SCALE, 0)
+            if t >= dur {
+                boss_enter(mut g, B_RECOVER, 38)
+            }
+        }
+    } else {
+        // Sovereign Ascension (P2): center sky blink -> 3 reflectable Star Spears -> parryable Eclipse Dive
+        if st == B_VANISH {
+            if t >= dur {
+                g.boss.x = ARENA_W / 2
+                g.boss.y = 66 * SCALE
+                g.boss.vx = 0
+                g.boss.vy = 0
+                g.boss.tele_kind = TELE_NONE
+                boss_face_player(mut g)
+                spawn_burst(mut g, VFX_VIOLET_BLINK, g.boss.x, g.boss.y - 16 * SCALE, 10, 48, 18)
+                boss_enter(mut g, B_WINDUP_PARRY, 22)
+            }
+        } else if st == B_WINDUP_PARRY {
+            g.boss.vx = 0
+            g.boss.vy = 0
+            boss_face_player(mut g)
+            if g.boss.sub_step < 3 {
+                if t >= dur {
+                    let dx = g.player.x - g.boss.x
+                    let dy = (g.player.y - 14 * SCALE) - g.boss.y
+                    let mag = abs_i32(dx) + abs_i32(dy)
+                    let m = if mag > 0 { mag } else { 1 }
+                    spawn_proj(mut g, PROJ_STAR_SPEAR, 1, g.boss.x, g.boss.y, dx * 60 / m, dy * 60 / m, 10 * SCALE, 110, 1, 36, true, true)
+                    emit_sfx(mut g, SFX_CAST)
+                    g.boss.sub_step += 1
+                    let next_w = if g.boss.sub_step < 3 { 16 } else { 24 }
+                    boss_enter(mut g, B_WINDUP_PARRY, next_w)
+                }
+            } else {
+                if t >= dur {
+                    let dx = clamp_i32(g.player.x - g.boss.x, -120 * SCALE, 120 * SCALE)
+                    g.boss.vx = dx / 15
+                    g.boss.vy = (FLOOR_Y - g.boss.y) / 14
+                    boss_enter(mut g, B_ATTACK_PARRY, 16)
+                    emit_sfx(mut g, SFX_SLASH)
+                }
+            }
+        } else if st == B_ATTACK_PARRY {
+            if t % 2 == 0 { spawn_ghost(mut g, g.boss.x, g.boss.y, g.boss.facing, 10, 1) }
+            boss_set_hitbox(mut g, 1, g.boss.x - 28 * SCALE, g.boss.y - 32 * SCALE, 56 * SCALE, 36 * SCALE, 38)
+            if g.boss.y >= FLOOR_Y {
+                g.boss.y = FLOOR_Y
+                g.boss.vy = 0
+                g.boss.vx = g.boss.vx / 2
+            }
+            if t >= dur {
+                g.boss.y = FLOOR_Y
+                g.boss.vx = 0
+                g.boss.vy = 0
+                boss_enter(mut g, B_RECOVER, 42)
+            }
+        }
+    }
+}
+
+priv fn step_dojo(mut g: Game) {
+    let atk = g.boss.attack_id
+    let st = g.boss.state
+    let t = g.boss.state_t
+    let dur = g.boss.state_dur
+
+    if atk == 0 {
+        // Gold Parry Strike
+        if st == B_WINDUP_PARRY {
+            if t < 8 { boss_face_player(mut g) }
+            let dist = abs_i32(g.player.x - g.boss.x)
+            if dist > 38 * SCALE { g.boss.vx = g.boss.facing * 24 } else { g.boss.vx = 0 }
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 8)
+                g.boss.vx = g.boss.facing * 32
+                emit_sfx(mut g, SFX_SLASH)
+            }
+        } else if st == B_ATTACK_PARRY {
+            g.boss.vx = g.boss.vx * 3 / 4
+            let hx = if g.boss.facing > 0 { g.boss.x - 4 * SCALE } else { g.boss.x - 40 * SCALE }
+            boss_set_hitbox(mut g, 1, hx, g.boss.y - 32 * SCALE, 44 * SCALE, 34 * SCALE, 30)
+            if t >= dur { boss_enter(mut g, B_RECOVER, 36) }
+        }
+    } else if atk == 1 {
+        // Reflectable Arcane Orb
+        if st == B_WINDUP_PARRY {
+            boss_face_player(mut g)
+            g.boss.vx = 0
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 6)
+                emit_sfx(mut g, SFX_CAST)
+                spawn_proj(mut g, PROJ_ARCANE_ORB, 1, g.boss.x + g.boss.facing * 14 * SCALE, FLOOR_Y - 14 * SCALE, g.boss.facing * 44, 0, 9 * SCALE, 120, 1, 32, true, true)
+            }
+        } else if st == B_ATTACK_PARRY {
+            if t >= dur { boss_enter(mut g, B_RECOVER, 42) }
+        }
+    } else if atk == 2 {
+        // Crimson Unparryable Lunge
+        if st == B_WINDUP_CRIMSON {
+            if t < 12 { boss_face_player(mut g) }
+            g.boss.vx = -g.boss.facing * 4
+            if t % 5 == 0 {
+                spawn_vfx(mut g, VFX_BLOOD_RED, g.boss.x, g.boss.y - 16 * SCALE, -g.boss.facing * 16, -10, 12)
+            }
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_CRIMSON, 17)
+                g.boss.vx = g.boss.facing * 90
+                emit_sfx(mut g, SFX_DASH)
+            }
+        } else if st == B_ATTACK_CRIMSON {
+            if t % 2 == 0 { spawn_ghost(mut g, g.boss.x, g.boss.y, g.boss.facing, 10, 1) }
+            let hx = if g.boss.facing > 0 { g.boss.x - 6 * SCALE } else { g.boss.x - 38 * SCALE }
+            boss_set_hitbox(mut g, 2, hx, g.boss.y - 26 * SCALE, 44 * SCALE, 26 * SCALE, 0)
+            if t >= dur {
+                g.boss.vx = 0
+                boss_enter(mut g, B_RECOVER, 40)
+            }
+        }
+    } else if atk == 3 {
+        // Floor Shockwave Stomp (for Down-Thrust Pogo practice!)
+        if st == B_WINDUP_PARRY {
+            boss_face_player(mut g)
+            g.boss.vx = 0
+            if t >= dur {
+                boss_enter(mut g, B_ATTACK_PARRY, 8)
+                emit_sfx(mut g, SFX_HEAVY_HIT)
+                add_shake(mut g, 5)
+                spawn_burst(mut g, VFX_EMBER, g.boss.x, FLOOR_Y - 4 * SCALE, 8, 38, 16)
+                spawn_proj(mut g, PROJ_SHOCKWAVE, 1, g.boss.x + g.boss.facing * 16 * SCALE, FLOOR_Y - 7 * SCALE, g.boss.facing * 38, 0, 11 * SCALE, 110, 1, 0, false, true)
+            }
+        } else if st == B_ATTACK_PARRY {
+            if t >= dur { boss_enter(mut g, B_RECOVER, 46) }
+        }
+    } else {
+        // Runic Armor Guard Stance (for Arcane Arts & Charged Cleave practice!)
+        if st == B_GUARD {
+            boss_face_player(mut g)
+            g.boss.vx = 0
+            if t >= dur {
+                boss_enter(mut g, B_RECOVER, 28)
+            }
+        }
+    }
+}
+
+pub fn step_boss(mut g: Game) {
+    if g.boss.hurt_flash > 0 { g.boss.hurt_flash -= 1 }
+    g.boss.state_t += 1
+    boss_clear_hitbox(mut g)
+
+    // Gentle posture decay after 2.6s without pressure
+    if g.boss.posture_hold > 0 {
+        g.boss.posture_hold -= 1
+    } else if g.boss.state != B_STAGGERED && g.boss.posture > 0 && g.tick % 4 == 0 {
+        g.boss.posture -= 1
+    }
+
+    let st = g.boss.state
+
+    if st == B_DEAD {
+        g.boss.vx = g.boss.vx * 4 / 5
+        if g.boss.y < FLOOR_Y { g.boss.y += 6 }
+        if g.boss.y > FLOOR_Y { g.boss.y = FLOOR_Y }
+        return
+    }
+
+    if st == B_PHASE_SHIFT {
+        g.boss.vx = 0
+        if g.boss.state_t % 6 == 0 {
+            spawn_burst(mut g, VFX_VIOLET_BLINK, g.boss.x, g.boss.y - 18 * SCALE, 4, 42, 16)
+        }
+        if g.boss.state_t >= g.boss.state_dur {
+            boss_enter(mut g, B_IDLE, 20)
+            g.boss.ai_cd = 20
+        }
+        return
+    }
+
+    if st == B_STAGGERED {
+        g.boss.vx = g.boss.vx * 4 / 5
+        g.boss.x = clamp_i32(g.boss.x + g.boss.vx, WALL_L + 14 * SCALE, WALL_R - 14 * SCALE)
+        if g.boss.y < FLOOR_Y { g.boss.y += 6 }
+        if g.boss.y > FLOOR_Y { g.boss.y = FLOOR_Y }
+        if g.boss.state_t >= g.boss.state_dur {
+            g.boss.posture = g.boss.max_posture / 3
+            boss_enter(mut g, B_IDLE, 20)
+            g.boss.ai_cd = 20
+        }
+        return
+    }
+
+    if st == B_RECOVER {
+        g.boss.vx = g.boss.vx * 4 / 5
+        g.boss.x = clamp_i32(g.boss.x + g.boss.vx, WALL_L + 14 * SCALE, WALL_R - 14 * SCALE)
+        if g.boss.kind != BOSS_SERAPHINA {
+            if g.boss.y < FLOOR_Y { g.boss.y += 8 }
+            if g.boss.y > FLOOR_Y { g.boss.y = FLOOR_Y }
+        }
+        if g.boss.state_t >= g.boss.state_dur {
+            boss_enter(mut g, B_IDLE, 18)
+            let base_cd = if g.boss.kind == BOSS_DOJO { 34 } else if g.boss.phase == 2 { 16 } else { 24 }
+            g.boss.ai_cd = base_cd
+        }
+        return
+    }
+
+    if st == B_IDLE || st == B_MOVE {
+        boss_face_player(mut g)
+        let dist = abs_i32(g.player.x - g.boss.x)
+        let pref = if g.boss.kind == BOSS_SERAPHINA { 112 * SCALE } else if g.boss.kind == BOSS_DOJO { 62 * SCALE } else { 54 * SCALE }
+        if g.boss.kind == BOSS_DOJO && g.dojo_behavior == DOJO_GUIDED && (g.tut_step == 0 || g.tut_step == 5) {
+            g.boss.vx = 0
+            g.boss.state = B_IDLE
+        } else if g.boss.kind == BOSS_DOJO && g.dojo_behavior == DOJO_PASSIVE {
+            g.boss.vx = 0
+            g.boss.state = B_IDLE
+        } else if dist > pref + 18 * SCALE {
+            let spd = if g.boss.kind == BOSS_KALDOR { 16 } else if g.boss.phase == 2 { 24 } else { 19 }
+            g.boss.vx = g.boss.facing * spd
+            g.boss.state = B_MOVE
+        } else if g.boss.kind == BOSS_SERAPHINA && dist < 64 * SCALE {
+            g.boss.vx = -g.boss.facing * 20
+            g.boss.state = B_MOVE
+        } else {
+            g.boss.vx = g.boss.vx * 3 / 4
+            g.boss.state = B_IDLE
+        }
+        g.boss.x = clamp_i32(g.boss.x + g.boss.vx, WALL_L + 14 * SCALE, WALL_R - 14 * SCALE)
+        if g.boss.kind == BOSS_SERAPHINA {
+            let hy = FLOOR_Y - 12 * SCALE
+            if g.boss.y < hy { g.boss.y += 4 } else if g.boss.y > hy { g.boss.y -= 4 }
+        } else if g.boss.y < FLOOR_Y {
+            g.boss.y = clamp_i32(g.boss.y + 8, 0, FLOOR_Y)
+        }
+        if g.boss.ai_cd > 0 {
+            g.boss.ai_cd -= 1
+        } else {
+            pick_boss_attack(mut g)
+        }
+        return
+    }
+
+    // Active attack / guard execution
+    if g.boss.kind == BOSS_VEYR {
+        step_veyr(mut g)
+    } else if g.boss.kind == BOSS_SERAPHINA {
+        step_seraphina(mut g)
+    } else if g.boss.kind == BOSS_KALDOR {
+        step_kaldor(mut g)
+    } else if g.boss.kind == BOSS_MALAKOR {
+        step_malakor(mut g)
+    } else {
+        step_dojo(mut g)
+    }
+
+    if g.boss.state != B_VANISH {
+        g.boss.x = clamp_i32(g.boss.x + g.boss.vx, WALL_L + 14 * SCALE, WALL_R - 14 * SCALE)
+        g.boss.y = clamp_i32(g.boss.y + g.boss.vy, 30 * SCALE, FLOOR_Y)
+    }
+}

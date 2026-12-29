@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ASHWARD — Parry-Based Magic Swordsman Boss Rush</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0e1a'/%3E%3Cpath d='M16 4 L21 16 L16 28 L11 16 Z' fill='%23fbbf24' stroke='%2338bdf8' stroke-width='1.5'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #07080e;
+      --panel: #101320;
+      --panel-2: #171b2d;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --gold: #fbbf24;
+      --cyan: #38bdf8;
+      --crimson: #ef4444;
+      --emerald: #34d399;
+      --violet: #c084fc;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: radial-gradient(circle at 50% 0%, #14182b 0%, var(--bg) 70%);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      overflow-x: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100vh;
+      padding: 8px 14px 10px;
+      gap: 6px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 1200px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 12px;
+      background: rgba(16, 19, 32, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      backdrop-filter: blur(8px);
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .brand h1 {
+      font-size: 15px;
+      letter-spacing: 0.2em;
+      color: var(--gold);
+      font-weight: 900;
+    }
+    .badge {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .nav-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    button, select {
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 9px;
+      cursor: pointer;
+      transition: border-color 0.12s, background 0.12s, transform 0.08s;
+    }
+    button:hover, select:hover {
+      border-color: rgba(251, 191, 36, 0.5);
+      background: #1e243b;
+    }
+    button:active { transform: translateY(1px); }
+    button.active {
+      background: rgba(251, 191, 36, 0.18);
+      border-color: var(--gold);
+      color: #fef08a;
+    }
+    button.dojo-btn.active {
+      background: rgba(52, 211, 153, 0.18);
+      border-color: var(--emerald);
+      color: #a7f3d0;
+    }
+    button.rush-btn {
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+    button.rush-btn.active {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: var(--crimson);
+      color: #fff;
+    }
+    .stage-wrap {
+      width: 100%;
+      max-width: 1200px;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .canvas-frame {
+      flex: 1;
+      min-height: 0;
+      aspect-ratio: 16 / 9;
+      max-width: min(100%, calc((100vh - 148px) * 16 / 9));
+      max-height: calc(100vh - 148px);
+      background: #04050a;
+      border: 2px solid rgba(251, 191, 36, 0.25);
+      border-radius: 9px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.72), 0 0 32px rgba(56, 189, 248, 0.08);
+      overflow: hidden;
+      position: relative;
+    }
+    #game-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      outline: none;
+    }
+    .dojo-bar {
+      width: 100%;
+      max-width: 1120px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 10px;
+      background: rgba(16, 26, 24, 0.82);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
+    .dojo-bar .label {
+      font-size: 10px;
+      color: var(--emerald);
+      font-weight: 800;
+      letter-spacing: 0.1em;
+    }
+    .controls-strip {
+      width: 100%;
+      max-width: 1120px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px 14px;
+      padding: 6px 12px;
+      background: rgba(16, 19, 32, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 10.5px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .controls-strip span b {
+      color: var(--text);
+      background: #1e293b;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      padding: 1px 5px;
+      border-radius: 4px;
+      margin-right: 4px;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 6, 14, 0.8);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 780px;
+      max-height: 86vh;
+      overflow-y: auto;
+      background: var(--panel);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 12px;
+      padding: 20px 24px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .modal-head h2 {
+      font-size: 15px;
+      letter-spacing: 0.14em;
+      color: var(--gold);
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: rgba(23, 27, 45, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .card h3 {
+      font-size: 12px;
+      color: var(--cyan);
+      margin-bottom: 8px;
+      letter-spacing: 0.08em;
+    }
+    .card ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 11px; line-height: 1.45; }
+    .card li b { color: #fef08a; }
+    .boss-list { margin-top: 14px; }
+    .boss-list h3 { color: var(--gold); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>ASHWARD</h1>
+      <span class="badge" id="wasm-status">LOADING BLOOD WASM…</span>
+    </div>
+    <nav class="nav-group" aria-label="Encounter select">
+      <button class="dojo-btn active" data-mode="4,2">DOJO</button>
+      <button class="rush-btn" data-mode="0,1">BOSS RUSH (4)</button>
+      <button data-mode="0,0">I. VEYR</button>
+      <button data-mode="1,0">II. SERAPHINA</button>
+      <button data-mode="2,0">III. KALDOR</button>
+      <button data-mode="3,0">IV. MALAKOR</button>
+    </nav>
+    <div class="nav-group">
+      <button id="btn-moves">MOVES [TAB]</button>
+      <button id="btn-sfx">SFX: ON</button>
+      <button id="btn-music">BGM: ON</button>
+    </div>
+  </header>
+
+  <main class="stage-wrap">
+    <div class="dojo-bar" id="dojo-bar">
+      <div class="nav-group">
+        <span class="label">DOJO TRAINING</span>
+        <select id="dojo-drill" aria-label="Select Dojo Lesson"></select>
+        <select id="dojo-behavior" aria-label="Dummy Behavior">
+          <option value="0">Dummy: Guided Lesson</option>
+          <option value="1">Dummy: Passive Target</option>
+          <option value="2">Dummy: Gold Parry Strikes</option>
+          <option value="3">Dummy: Arcane Orbs (Reflect)</option>
+          <option value="4">Dummy: Crimson Lunge (Dash)</option>
+          <option value="5">Dummy: Floor Shockwave (Pogo)</option>
+          <option value="6">Dummy: Runic Armor Guard</option>
+          <option value="7">Dummy: Mixed Free Spar</option>
+        </select>
+      </div>
+      <div class="nav-group">
+        <button id="btn-hitbox">HITBOXES [H]</button>
+        <button id="btn-slowmo">SLOW-MO 50% [T]</button>
+        <button id="btn-refill">REFILL HP/MANA</button>
+      </div>
+    </div>
+
+    <div class="canvas-frame">
+      <canvas id="game-canvas" tabindex="0"></canvas>
+    </div>
+
+    <footer class="controls-strip">
+      <span><b>A/D</b>Move</span>
+      <span><b>W/Space</b>Jump</span>
+      <span><b>J / Z</b>4-Hit Slash / Hold=Charge</span>
+      <span><b>W+J</b>Up-Slash</span>
+      <span><b>Air S+J</b>Pogo Bounce</span>
+      <span><b>K / X</b>Parry -> <b>J</b> Counter</span>
+      <span><b>L / C</b>Dash -> <b>J</b> Dash-Slash</span>
+      <span><b>I / V</b>Art (<b>W+I</b> Blink · <b>S+I</b> Ward)</span>
+      <span><b>U</b>Ultimate (75 Mana)</span>
+      <span><b>R</b>Retry</span>
+    </footer>
+  </main>
+
+  <div class="modal-backdrop" id="moves-modal" role="dialog" aria-modal="true" aria-label="Move List and Boss Guide">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>SWORDSMAN MOVE LIST &amp; BOSS MASTERY GUIDE</h2>
+        <button id="modal-close">CLOSE [ESC]</button>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>BLADE ARTS &amp; COMBOS</h3>
+          <ul>
+            <li><b>J × 4 (4-Hit Combo):</b> Ends in a golden Runic Finisher that breaks armor &amp; fires a shock arc.</li>
+            <li><b>Hold J (0.3s) &amp; Release:</b> <b>Charged Rune Cleave</b> — massive posture + shatters Runic Armor.</li>
+            <li><b>W + J (Sky Cleave):</b> High vertical arc to punish hovering/airborne bosses.</li>
+            <li><b>Air S + J (Down-Thrust Pogo):</b> Bounce high off ground shockwaves or bosses; resets Air Dash!</li>
+            <li><b>Dash + J (Phantom Lunge):</b> Cancel Phase-Dash straight into a lunging slash.</li>
+            <li><b>Parry -&gt; J (Flash Counter):</b> After a Perfect Parry, tap J within 0.4s for a blazing counter-thrust!</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>PARRY &amp; ARCANE MAGIC</h3>
+          <ul>
+            <li><b>K (Perfect Parry — 14f + 6f Late Deflect):</b> Cancels any attack! Perfect parries reset cooldown, build huge posture, and reflect glowing projectiles. Late deflects still save your HP!</li>
+            <li><b>L (Phase-Dash):</b> Invulnerable dash through <b>CRIMSON (!)</b> attacks (which cannot be parried).</li>
+            <li><b>I (Arcane Crescent — 25 Mana):</b> Piercing wave that breaks Runic Armor.</li>
+            <li><b>W + I (Blink Strike — 25 Mana):</b> Teleport behind/above the boss with i-frames + descending strike.</li>
+            <li><b>S + I (Aegis Ward — 25 Mana):</b> Runic hex barrier that completely absorbs 1 hit (even Crimson!).</li>
+            <li><b>U or K+I (Astral Judgement — 75 Mana):</b> Invulnerable 3-hit constellation ultimate!</li>
+            <li><b>Staggered Boss + I/J:</b> <b>Runic Riposte</b> — 70 DMG + heals 1 HP + 30 Mana!</li>
+          </ul>
+        </div>
+      </div>
+      <div class="card boss-list">
+        <h3>THE FOUR CHALLENGERS (ESCALATING MASTERY)</h3>
+        <ul>
+          <li><b>I. Veyr, the Cinder Warden:</b> Master <b>Rhythm Parrying + Flash Counter</b>, <b>Phase-Dash</b> through Crimson Charges, and <b>Jump / Down-Thrust Pogo</b> over magma floor shockwaves.</li>
+          <li><b>II. Seraphina, the Astral Weaver:</b> Master <b>Multi-Orb Spell Reflection</b>, reading visible violet <b>Blink Runes</b>, vertical <b>Up-Slash / Air Pogo</b>, and closing gaps with <b>Blink Strike (W+I)</b> during Starfall Pillars.</li>
+          <li><b>III. Kaldor, the Iron Juggernaut:</b> Master <b>Runic Armor Shattering</b> with Charged Cleaves / Arcane Arts / Flash Counters, bouncing over seismic waves, and punishing his stuck Meteor Hammer.</li>
+          <li><b>IV. Malakor, the Eclipse Sovereign:</b> The final synthesis — chain-parry his musical 4-hit Eclipse Cadence, reflect Void Crescents &amp; Star Spears, Dash+Pogo his Crimson Guillotine, and shatter his Phase II Eclipse Aegis!</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./game.js"></script>
+</body>
+</html>

@@ -1,0 +1,1419 @@
+namespace ashward
+
+pub fn tut_goal_for(step: i32) -> i32 {
+    if step == 0 { 1 }
+    else if step == 6 { 1 }
+    else if step < 6 { 2 }
+    else { 0 }
+}
+
+pub fn dojo_record(mut g: Game, expected_step: i32) {
+    if g.boss.kind != BOSS_DOJO || g.dojo_behavior != DOJO_GUIDED || g.tut_step != expected_step { return }
+    g.tut_prog += 1
+    if g.tut_prog >= g.tut_goal {
+        g.tut_step += 1
+        g.tut_prog = 0
+        g.tut_goal = tut_goal_for(g.tut_step)
+        g.tut_banner = 75
+        g.boss.posture = if g.tut_step == 6 { 78 } else { 0 }
+        g.boss.armor = 0
+        g.boss.ai_cd = 26
+        g.boss.state = B_IDLE
+        g.boss.state_t = 0
+        g.boss.hb_kind = 0
+        g.projs.clear()
+        g.player.mana = clamp_i32(g.player.mana + 50, 50, g.player.max_mana)
+        emit_sfx(mut g, SFX_REFLECT)
+        add_flash(mut g, FLASH_PARRY, 10)
+    }
+}
+
+pub fn dojo_command(mut g: Game, cmd: i32, arg: i32) {
+    if g.boss.kind != BOSS_DOJO { return }
+    if cmd == CMD_SET_DRILL {
+        let step = clamp_i32(arg, 0, 7)
+        g.dojo_behavior = DOJO_GUIDED
+        g.tut_step = step
+        g.tut_prog = 0
+        g.tut_goal = tut_goal_for(step)
+        g.tut_banner = 50
+        g.tut_dodged = false
+        g.projs.clear()
+        g.boss.state = B_IDLE
+        g.boss.state_t = 0
+        g.boss.hb_kind = 0
+        g.boss.ai_cd = 22
+        g.boss.posture = if step == 6 { 78 } else { 0 }
+        g.boss.armor = 0
+        g.boss.x = 218 * SCALE
+        g.boss.y = FLOOR_Y
+        g.player.hp = g.player.max_hp
+        g.player.mana = if step >= 5 { 100 } else { 50 }
+    } else if cmd == CMD_SET_BEHAVIOR {
+        let b = clamp_i32(arg, 0, 7)
+        g.dojo_behavior = b
+        g.projs.clear()
+        g.boss.state = B_IDLE
+        g.boss.state_t = 0
+        g.boss.hb_kind = 0
+        g.boss.ai_cd = 18
+        g.boss.armor = if b == DOJO_ARMOR { 2 } else { 0 }
+        g.boss.x = 218 * SCALE
+        g.boss.y = FLOOR_Y
+    } else if cmd == CMD_REFILL {
+        g.player.hp = g.player.max_hp
+        g.player.mana = g.player.max_mana
+        g.boss.posture = 0
+        g.boss.hp = g.boss.max_hp
+        g.player.combo_hits = 0
+        g.combo_dmg = 0
+        emit_sfx(mut g, SFX_WARD)
+    }
+}
+
+pub fn new_game(boss_idx: i32, rush: i32) -> Game {
+    let idx = clamp_i32(boss_idx, 0, 4)
+    let g = Game {
+        mode: if idx == BOSS_DOJO { MODE_PLAYING } else { MODE_INTRO },
+        boss_index: idx,
+        rush_mode: rush,
+        mode_timer: if idx == BOSS_DOJO { 0 } else { 55 },
+        tut_step: 0,
+        tut_prog: 0,
+        tut_goal: 1,
+        dojo_behavior: DOJO_GUIDED,
+        player: Player {},
+        boss: init_boss(idx),
+    }
+    g
+}
+
+pub fn reset_for_boss(mut g: Game, boss_idx: i32, keep_stats: bool) {
+    let idx = clamp_i32(boss_idx, 0, 4)
+    g.boss_index = idx
+    g.mode = if idx == BOSS_DOJO { MODE_PLAYING } else { MODE_INTRO }
+    g.mode_timer = if idx == BOSS_DOJO { 0 } else { 55 }
+    g.hitstop = 0
+    g.shake_mag = 0
+    g.flash_type = FLASH_NONE
+    g.flash_timer = 0
+    g.tut_step = 0
+    g.tut_prog = 0
+    g.tut_goal = 1
+    g.tut_banner = 0
+    g.tut_dodged = false
+    g.dojo_behavior = DOJO_GUIDED
+    g.feedback_kind = FB_NONE
+    g.feedback_timer = 0
+    g.feedback_delta = 0
+    g.combo_dmg = 0
+    g.projs.clear()
+    g.vfx.clear()
+    g.ghosts.clear()
+    g.dmgnums.clear()
+    let prev_hp = g.player.hp
+    let prev_mana = g.player.mana
+    g.player = Player {}
+    if keep_stats {
+        // Restore +3 HP between bosses in a boss rush (fair & rewarding)
+        g.player.hp = clamp_i32(prev_hp + 3, 2, g.player.max_hp)
+        g.player.mana = clamp_i32(prev_mana, 50, g.player.max_mana)
+    } else {
+        g.tick = 0
+        g.total_parries = 0
+        g.parry_streak = 0
+        g.max_parry_streak = 0
+        g.damage_taken = 0
+    }
+    g.boss = init_boss(idx)
+}
+
+pub fn can_riposte(g: Game) -> bool {
+    if g.boss.state != B_STAGGERED { return false }
+    if g.player.state == P_DEAD || g.player.state == P_HURT || g.player.state == P_RIPOSTE || g.player.state == P_ULT { return false }
+    let dx = abs_i32(g.player.x - g.boss.x)
+    let dy = abs_i32(g.player.y - g.boss.y)
+    dx <= 58 * SCALE && dy <= 42 * SCALE
+}
+
+priv fn player_set_state(mut g: Game, st: i32) {
+    g.player.state = st
+    g.player.state_t = 0
+    g.player.hit_landed = false
+    g.player.p_hb_w = 0
+    g.player.p_hb_h = 0
+}
+
+priv fn record_combo_hit(mut g: Game, dmg: i32) {
+    g.player.combo_hits += 1
+    g.player.combo_timer = 110
+    g.combo_dmg += dmg
+}
+
+priv fn apply_player_hit_to_boss(
+    mut g: Game,
+    dmg: i32,
+    pdmg: i32,
+    hx: i32,
+    hy: i32,
+    is_heavy: bool,
+    armor_breaker: bool,
+    dmg_kind: i32,
+) {
+    if g.boss.state == B_DEAD || g.boss.state == B_VANISH { return }
+
+    // Boss Runic Armor check (Kaldor's Bulwark & Dojo Armor drill)
+    if g.boss.armor > 0 {
+        if armor_breaker {
+            g.boss.armor = 0
+            let total_dmg = dmg + 12
+            let total_pdmg = pdmg + 28
+            record_combo_hit(mut g, total_dmg)
+            emit_sfx(mut g, SFX_ARMOR_BREAK | SFX_HEAVY_HIT)
+            add_shake(mut g, 9)
+            add_flash(mut g, FLASH_PARRY, 9)
+            spawn_burst(mut g, VFX_ARMOR_SHARD, hx, hy, 10, 56, 22)
+            spawn_dmgnum(mut g, hx, hy - 14 * SCALE, total_dmg, DMG_ARMOR_BREAK)
+            set_feedback(mut g, FB_ARMOR_BREAK, 0)
+            boss_damage(mut g, total_dmg, total_pdmg, hx, hy, false)
+            if g.boss.state == B_GUARD {
+                g.boss.state = B_RECOVER
+                g.boss.state_t = 0
+                g.boss.state_dur = 44
+                g.boss.hb_kind = 0
+            }
+            g.hitstop = 7
+            return
+        } else {
+            // Light slash glances off Runic Armor (half damage, metallic spark)
+            let reduced = clamp_i32(dmg / 2, 4, dmg)
+            record_combo_hit(mut g, reduced)
+            emit_sfx(mut g, SFX_LATE_DEFLECT)
+            add_shake(mut g, 2)
+            spawn_burst(mut g, VFX_PARRY_GOLD, hx, hy, 4, 28, 10)
+            spawn_dmgnum(mut g, hx, hy - 10 * SCALE, reduced, DMG_NORMAL)
+            boss_damage(mut g, reduced, pdmg / 2, hx, hy, false)
+            g.hitstop = 2
+            return
+        }
+    }
+
+    record_combo_hit(mut g, dmg)
+    emit_sfx(mut g, if is_heavy { SFX_HEAVY_HIT } else { SFX_HIT })
+    add_shake(mut g, if is_heavy { 6 } else { 3 })
+    spawn_burst(mut g, if is_heavy { VFX_PARRY_GOLD } else { VFX_SLASH_CYAN }, hx, hy, if is_heavy { 8 } else { 5 }, if is_heavy { 46 } else { 36 }, 14)
+    spawn_dmgnum(mut g, hx, hy - 10 * SCALE, dmg, dmg_kind)
+    boss_damage(mut g, dmg, pdmg, hx, hy, false)
+    g.hitstop = if is_heavy { 5 } else { 2 }
+}
+
+priv fn trigger_riposte(mut g: Game) {
+    let dir = if g.player.x <= g.boss.x { 1 } else { -1 }
+    g.player.facing = dir
+    g.player.x = clamp_i32(g.boss.x - dir * 24 * SCALE, WALL_L + 10 * SCALE, WALL_R - 10 * SCALE)
+    g.player.y = FLOOR_Y
+    g.player.vx = 0
+    g.player.vy = 0
+    g.player.invul = 32
+    player_set_state(mut g, P_RIPOSTE)
+
+    // Heal 1 HP pip & restore mana on Riposte
+    g.player.hp = clamp_i32(g.player.hp + 1, 0, g.player.max_hp)
+    g.player.mana = clamp_i32(g.player.mana + 30, 0, g.player.max_mana)
+
+    g.boss.posture = 0
+    g.boss.armor = 0
+    let hit_x = g.boss.x
+    let hit_y = g.boss.y - 18 * SCALE
+    record_combo_hit(mut g, 70)
+    emit_sfx(mut g, SFX_RIPOSTE)
+    add_shake(mut g, 12)
+    add_flash(mut g, FLASH_RIPOSTE, 14)
+    spawn_burst(mut g, VFX_RIPOSTE_SLASH, hit_x, hit_y, 12, 62, 24)
+    spawn_dmgnum(mut g, hit_x, hit_y - 14 * SCALE, 70, DMG_RIPOSTE)
+    boss_damage(mut g, 70, 0, hit_x, hit_y, true)
+    dojo_record(mut g, 6)
+    if g.boss.state != B_DEAD && g.boss.state != B_PHASE_SHIFT {
+        g.boss.state = B_RECOVER
+        g.boss.state_t = 0
+        g.boss.state_dur = 30
+        g.boss.vx = dir * 44
+    }
+    g.hitstop = 10
+}
+
+priv fn trigger_perfect_parry(mut g: Game, weight: i32, spark_x: i32, spark_y: i32, is_reflect: bool) {
+    g.total_parries += 1
+    g.parry_streak += 1
+    if g.parry_streak > g.max_parry_streak {
+        g.max_parry_streak = g.parry_streak
+    }
+    g.sfx_parry_pitch = clamp_i32(g.parry_streak, 1, 10)
+
+    // Immediately reset parry cooldown + spam meter + grant Flash Counter window!
+    g.player.parry_cd = 0
+    g.player.parry_spam = 0
+    g.player.counter_window = 24
+    g.player.state = P_IDLE
+    g.player.state_t = 0
+    g.player.invul = 8
+    g.player.vx = -g.player.facing * 16
+
+    let mana_gain = if is_reflect { 35 } else { 28 }
+    g.player.mana = clamp_i32(g.player.mana + mana_gain, 0, g.player.max_mana)
+
+    if is_reflect {
+        emit_sfx(mut g, SFX_PARRY | SFX_REFLECT)
+        set_feedback(mut g, FB_REFLECT, g.player.state_t)
+        dojo_record(mut g, 2)
+    } else {
+        emit_sfx(mut g, SFX_PARRY)
+        set_feedback(mut g, FB_PERFECT, g.player.state_t)
+        dojo_record(mut g, 1)
+    }
+    add_shake(mut g, 6)
+    add_flash(mut g, FLASH_PARRY, 7)
+    spawn_burst(mut g, VFX_PARRY_GOLD, spark_x, spark_y, 10, 54, 18)
+    spawn_dmgnum(mut g, spark_x, spark_y - 12 * SCALE, g.parry_streak, DMG_PARRY)
+    g.hitstop = 6
+
+    if !is_reflect && weight > 0 {
+        let streak_bonus = clamp_i32((g.parry_streak - 1) * 3, 0, 18)
+        let p_dmg = weight + streak_bonus
+        boss_damage(mut g, 6, p_dmg, spark_x, spark_y, false)
+    }
+}
+
+priv fn trigger_late_deflect(mut g: Game, weight: i32, spark_x: i32, spark_y: i32) {
+    // Grazing late deflect: saves your HP! Smaller reward, clear LATE timing feedback.
+    let late_frames = g.player.state_t + 1
+    g.player.parry_cd = 6
+    g.player.state = P_IDLE
+    g.player.state_t = 0
+    g.player.invul = 12
+    g.player.vx = -g.player.facing * 26
+    g.player.mana = clamp_i32(g.player.mana + 12, 0, g.player.max_mana)
+    emit_sfx(mut g, SFX_LATE_DEFLECT)
+    add_shake(mut g, 4)
+    spawn_burst(mut g, VFX_PARRY_GOLD, spark_x, spark_y, 5, 34, 12)
+    spawn_dmgnum(mut g, spark_x, spark_y - 12 * SCALE, late_frames, DMG_LATE_DEFLECT)
+    set_feedback(mut g, FB_LATE, late_frames)
+    g.hitstop = 4
+    if weight > 0 {
+        boss_damage(mut g, 2, weight / 2, spark_x, spark_y, false)
+    }
+}
+
+priv fn hurt_player(mut g: Game, from_x: i32, guard_crushed: bool) {
+    if g.player.invul > 0 || g.player.state == P_DEAD { return }
+
+    // Aegis Ward absorbs 1 incoming hit completely!
+    if g.player.ward_timer > 0 {
+        g.player.ward_timer = 0
+        g.player.invul = 24
+        let push = if g.player.x < from_x { -1 } else { 1 }
+        g.player.vx = push * 20
+        emit_sfx(mut g, SFX_WARD | SFX_PARRY)
+        add_shake(mut g, 6)
+        add_flash(mut g, FLASH_WARD, 9)
+        spawn_burst(mut g, VFX_WARD_SPARK, g.player.x, g.player.y - 14 * SCALE, 10, 50, 18)
+        spawn_dmgnum(mut g, g.player.x, g.player.y - 24 * SCALE, 0, DMG_WARD)
+        set_feedback(mut g, FB_WARD_BLOCK, 0)
+        g.hitstop = 5
+        return
+    }
+
+    if g.boss.kind == BOSS_DOJO {
+        g.player.hp = clamp_i32(g.player.hp - 1, 1, g.player.max_hp)
+    } else {
+        g.player.hp = clamp_i32(g.player.hp - 1, 0, g.player.max_hp)
+    }
+    g.damage_taken += 1
+    g.parry_streak = 0
+    g.player.combo_hits = 0
+    g.combo_dmg = 0
+    g.player.charge_t = 0
+    let push = if g.player.x < from_x { -1 } else { 1 }
+    g.player.vx = push * 30
+    g.player.vy = -22
+    g.player.invul = 55
+    add_shake(mut g, 8)
+    add_flash(mut g, FLASH_HURT, 9)
+    spawn_burst(mut g, VFX_BLOOD_RED, g.player.x, g.player.y - 12 * SCALE, 8, 40, 16)
+    if guard_crushed {
+        emit_sfx(mut g, SFX_CRUSH | SFX_HURT)
+        spawn_dmgnum(mut g, g.player.x, g.player.y - 24 * SCALE, 0, DMG_CRUSH)
+    } else {
+        emit_sfx(mut g, SFX_HURT)
+        spawn_dmgnum(mut g, g.player.x, g.player.y - 24 * SCALE, 1, DMG_PLAYER_HURT)
+    }
+    g.hitstop = 5
+    if g.player.hp <= 0 {
+        player_set_state(mut g, P_DEAD)
+        g.mode = MODE_GAME_OVER
+        g.mode_timer = 0
+    } else {
+        player_set_state(mut g, P_HURT)
+    }
+}
+
+priv fn step_player_gravity_move(mut g: Game, grav: i32, drag_num: i32, drag_den: i32) {
+    g.player.vx = g.player.vx * drag_num / drag_den
+    if !g.player.on_ground { g.player.vy += grav }
+    if g.player.vy > 110 { g.player.vy = 110 }
+    g.player.x = clamp_i32(g.player.x + g.player.vx, WALL_L, WALL_R)
+    g.player.y += g.player.vy
+    if g.player.y >= FLOOR_Y {
+        g.player.y = FLOOR_Y
+        g.player.vy = 0
+        g.player.on_ground = true
+        g.player.air_dash_used = false
+    } else {
+        g.player.on_ground = false
+    }
+}
+
+priv fn start_attack_move(mut g: Game, st: i32, hold_left: bool, hold_right: bool) {
+    if hold_left { g.player.facing = -1 } else if hold_right { g.player.facing = 1 }
+    player_set_state(mut g, st)
+    if st == P_UP_SLASH {
+        if g.player.on_ground {
+            g.player.vy = -34
+            g.player.on_ground = false
+        } else if g.player.vy > -20 {
+            g.player.vy = -24
+        }
+        g.player.vx = g.player.facing * 14
+    } else if st == P_POGO {
+        g.player.vy = 52
+        g.player.vx = g.player.vx / 2
+    } else if st == P_AIR_SLASH {
+        if g.player.vy > 10 { g.player.vy = 8 }
+        g.player.vx = g.player.facing * 24
+    } else if st == P_DASH_SLASH {
+        g.player.vx = g.player.facing * 72
+        g.player.vy = 0
+        g.player.invul = clamp_i32(g.player.invul, 5, 60)
+        spawn_ghost(mut g, g.player.x, g.player.y, g.player.facing, 12, 0)
+    } else if st == P_COUNTER_SLASH {
+        if g.boss.state != B_VANISH {
+            if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
+        }
+        g.player.vx = g.player.facing * 56
+        g.player.invul = clamp_i32(g.player.invul, 6, 60)
+        g.player.counter_window = 0
+        spawn_ghost(mut g, g.player.x, g.player.y, g.player.facing, 12, 0)
+    } else if st == P_CHARGED_SLASH {
+        g.player.vx = g.player.facing * 38
+        g.player.charge_t = 0
+    } else if st == P_SLASH4 {
+        g.player.vx = g.player.facing * 34
+    } else {
+        g.player.vx = g.player.facing * 24
+    }
+    emit_sfx(mut g, SFX_SLASH)
+}
+
+priv fn step_player(mut g: Game, input: i32) {
+    let pressed = input & (0 - 1 - g.prev_input)
+    let released = g.prev_input & (0 - 1 - input)
+    let hold_left = (input & IN_LEFT) != 0
+    let hold_right = (input & IN_RIGHT) != 0
+    let hold_jump = (input & IN_JUMP) != 0
+    let hold_slash = (input & IN_SLASH) != 0
+    let hold_up = (input & IN_UP) != 0
+    let hold_down = (input & IN_DOWN) != 0
+
+    // Generous 9-frame input buffers for ultra-responsive controls
+    if (pressed & IN_JUMP) != 0 { g.player.jump_buf = 9 } else if g.player.jump_buf > 0 { g.player.jump_buf -= 1 }
+    if (pressed & IN_SLASH) != 0 { g.player.slash_buf = 9 } else if g.player.slash_buf > 0 { g.player.slash_buf -= 1 }
+    if (pressed & IN_PARRY) != 0 { g.player.parry_buf = 8 } else if g.player.parry_buf > 0 { g.player.parry_buf -= 1 }
+    if (pressed & IN_DASH) != 0 { g.player.dash_buf = 9 } else if g.player.dash_buf > 0 { g.player.dash_buf -= 1 }
+    if (pressed & IN_ART) != 0 { g.player.art_buf = 9 } else if g.player.art_buf > 0 { g.player.art_buf -= 1 }
+    let ult_chord = ((pressed & IN_ULT) != 0) || (((input & IN_PARRY) != 0) && ((pressed & IN_ART) != 0))
+    if ult_chord { g.player.ult_buf = 9 } else if g.player.ult_buf > 0 { g.player.ult_buf -= 1 }
+
+    // Decrement timers
+    if g.player.invul > 0 { g.player.invul -= 1 }
+    if g.player.dash_cd > 0 { g.player.dash_cd -= 1 }
+    if g.player.parry_cd > 0 { g.player.parry_cd -= 1 }
+    if g.player.counter_window > 0 { g.player.counter_window -= 1 }
+    if g.player.ward_timer > 0 { g.player.ward_timer -= 1 }
+    if g.player.parry_spam_decay > 0 {
+        g.player.parry_spam_decay -= 1
+        if g.player.parry_spam_decay == 0 { g.player.parry_spam = 0 }
+    }
+    if g.player.combo_window > 0 {
+        g.player.combo_window -= 1
+    } else {
+        g.player.combo_step = 0
+    }
+    if g.player.combo_timer > 0 {
+        g.player.combo_timer -= 1
+        if g.player.combo_timer == 0 {
+            g.player.combo_hits = 0
+            g.combo_dmg = 0
+        }
+    }
+
+    // Track charge timer while holding Slash
+    let can_charge = g.player.state == P_IDLE || g.player.state == P_RUN || g.player.state == P_JUMP || g.player.state == P_FALL || g.player.state == P_SLASH1 || g.player.state == P_SLASH2 || g.player.state == P_SLASH3
+    let charge_released = ((released & IN_SLASH) != 0) && g.player.charge_t >= 18
+    if hold_slash && can_charge {
+        g.player.charge_t = clamp_i32(g.player.charge_t + 1, 0, 30)
+    } else if !charge_released {
+        g.player.charge_t = 0
+    }
+
+    if g.player.on_ground {
+        g.player.coyote = 7
+        g.player.air_dash_used = false
+    } else if g.player.coyote > 0 {
+        g.player.coyote -= 1
+    }
+
+    g.player.state_t += 1
+    g.player.p_hb_w = 0
+    g.player.p_hb_h = 0
+    let st = g.player.state
+
+    if st == P_DEAD {
+        step_player_gravity_move(mut g, 5, 4, 5)
+        return
+    }
+
+    if st == P_RIPOSTE {
+        if g.player.state_t >= 18 {
+            player_set_state(mut g, P_IDLE)
+        }
+        return
+    }
+
+    if st == P_ULT {
+        // Astral Judgement: 3-hit constellation slash across the boss!
+        let t = g.player.state_t
+        if t == 5 || t == 12 || t == 19 {
+            let side = if t == 12 { 1 } else { -1 }
+            g.player.x = clamp_i32(g.boss.x + side * 26 * SCALE, WALL_L + 8 * SCALE, WALL_R - 8 * SCALE)
+            g.player.y = clamp_i32(g.boss.y - (if t == 12 { 18 * SCALE } else { 0 }), 40 * SCALE, FLOOR_Y)
+            g.player.facing = 0 - side
+            spawn_ghost(mut g, g.player.x, g.player.y, g.player.facing, 14, 0)
+            spawn_burst(mut g, VFX_ULT_STAR, g.boss.x, g.boss.y - 18 * SCALE, 8, 56, 20)
+            let hit_d = if t == 19 { 35 } else { 20 }
+            let hit_p = if t == 19 { 25 } else { 15 }
+            apply_player_hit_to_boss(mut g, hit_d, hit_p, g.boss.x, g.boss.y - 18 * SCALE, true, true, DMG_RIPOSTE)
+            add_shake(mut g, 9)
+        }
+        if t >= 26 {
+            g.player.y = clamp_i32(g.player.y, 40 * SCALE, FLOOR_Y)
+            g.player.on_ground = g.player.y >= FLOOR_Y
+            player_set_state(mut g, if g.player.on_ground { P_IDLE } else { P_FALL })
+        }
+        return
+    }
+
+    if st == P_HURT {
+        step_player_gravity_move(mut g, 5, 4, 5)
+        // Short 9-frame hurt stun (never feels sluggish)
+        if g.player.state_t >= 9 {
+            player_set_state(mut g, if g.player.on_ground { P_IDLE } else { P_FALL })
+        }
+        return
+    }
+
+    let is_attack_state = st == P_SLASH1 || st == P_SLASH2 || st == P_SLASH3 || st == P_SLASH4 || st == P_UP_SLASH || st == P_AIR_SLASH || st == P_POGO || st == P_DASH_SLASH || st == P_COUNTER_SLASH || st == P_CHARGED_SLASH
+    let free_for_cancel = st == P_IDLE || st == P_RUN || st == P_JUMP || st == P_FALL || is_attack_state
+
+    // 1. Runic Riposte takes highest priority when near Staggered boss
+    if (free_for_cancel || st == P_DASH) && can_riposte(g) && (g.player.art_buf > 0 || g.player.slash_buf > 0) {
+        g.player.art_buf = 0
+        g.player.slash_buf = 0
+        trigger_riposte(mut g)
+        return
+    }
+
+    // 2. Runic Ultimate (Astral Judgement, 75 mana)
+    if free_for_cancel && g.player.ult_buf > 0 && g.player.mana >= 75 && g.boss.state != B_VANISH && g.boss.state != B_DEAD {
+        g.player.ult_buf = 0
+        g.player.parry_buf = 0
+        g.player.art_buf = 0
+        g.player.mana -= 75
+        g.player.invul = 34
+        g.player.vx = 0
+        g.player.vy = 0
+        player_set_state(mut g, P_ULT)
+        emit_sfx(mut g, SFX_ULT)
+        add_flash(mut g, FLASH_ULT, 14)
+        add_shake(mut g, 10)
+        g.hitstop = 6
+        return
+    }
+
+    // 3. Parry-cancel & Dash-cancel from idle/run/air/any attack! (Also allow Dash-cancel out of Parry Whiff!)
+    if (free_for_cancel || st == P_DASH) && g.player.parry_buf > 0 && g.player.parry_cd == 0 {
+        g.player.parry_buf = 0
+        g.player.charge_t = 0
+        if g.boss.state != B_VANISH {
+            if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
+        }
+        let win = if g.player.parry_spam == 0 { 14 } else if g.player.parry_spam == 1 { 12 } else if g.player.parry_spam == 2 { 10 } else { 8 }
+        g.player.parry_window_cur = win
+        player_set_state(mut g, P_PARRY_ACTIVE)
+        g.player.vx = g.player.vx / 2
+        emit_sfx(mut g, SFX_SLASH)
+    } else if (free_for_cancel || st == P_PARRY_WHIFF || st == P_PARRY_LATE) && g.player.dash_buf > 0 && g.player.dash_cd == 0 && (g.player.on_ground || !g.player.air_dash_used) {
+        g.player.dash_buf = 0
+        g.player.charge_t = 0
+        if hold_left { g.player.facing = -1 } else if hold_right { g.player.facing = 1 }
+        if !g.player.on_ground { g.player.air_dash_used = true }
+        player_set_state(mut g, P_DASH)
+        g.player.dash_cd = 18
+        g.player.invul = 12
+        g.player.vx = g.player.facing * 94
+        g.player.vy = 0
+        emit_sfx(mut g, SFX_DASH)
+        spawn_ghost(mut g, g.player.x, g.player.y, g.player.facing, 12, 0)
+    }
+
+    let cur_st = g.player.state
+
+    if cur_st == P_DASH {
+        if g.player.state_t % 2 == 0 {
+            spawn_ghost(mut g, g.player.x, g.player.y, g.player.facing, 10, 0)
+        }
+        g.player.x = clamp_i32(g.player.x + g.player.vx, WALL_L, WALL_R)
+        // Dash-cancel into Dash-Slash!
+        if g.player.state_t >= 3 && g.player.slash_buf > 0 {
+            g.player.slash_buf = 0
+            start_attack_move(mut g, P_DASH_SLASH, hold_left, hold_right)
+            return
+        }
+        if g.player.state_t >= 9 {
+            g.player.vx = g.player.facing * 24
+            player_set_state(mut g, if g.player.on_ground { P_IDLE } else { P_FALL })
+        }
+        return
+    }
+
+    if cur_st == P_PARRY_ACTIVE {
+        step_player_gravity_move(mut g, 4, 3, 4)
+        if g.player.state_t >= g.player.parry_window_cur {
+            // Transition smoothly into 6f Late Deflect grace window!
+            player_set_state(mut g, P_PARRY_LATE)
+        }
+        return
+    }
+
+    if cur_st == P_PARRY_LATE {
+        step_player_gravity_move(mut g, 4, 3, 4)
+        if g.player.state_t >= 6 {
+            // Check if boss was winding up right next to us -> helpful EARLY feedback!
+            if (g.boss.state == B_WINDUP_PARRY) && abs_i32(g.boss.x - g.player.x) < 76 * SCALE {
+                let rem = g.boss.state_dur - g.boss.state_t
+                if rem > 0 && rem <= 14 {
+                    set_feedback(mut g, FB_EARLY, rem)
+                }
+            }
+            player_set_state(mut g, P_PARRY_WHIFF)
+            g.player.parry_cd = 4
+            g.player.parry_spam = clamp_i32(g.player.parry_spam + 1, 0, 3)
+            g.player.parry_spam_decay = 42
+        }
+        return
+    }
+
+    if cur_st == P_PARRY_WHIFF {
+        step_player_gravity_move(mut g, 5, 3, 4)
+        // Light 6-frame whiff recovery
+        if g.player.state_t >= 6 {
+            player_set_state(mut g, if g.player.on_ground { P_IDLE } else { P_FALL })
+        }
+        return
+    }
+
+    if cur_st == P_CAST_CRESCENT {
+        step_player_gravity_move(mut g, 4, 3, 4)
+        if g.player.state_t == 4 {
+            spawn_proj(mut g, PROJ_PLAYER_CRESCENT, 0, g.player.x + g.player.facing * 14 * SCALE, g.player.y - 14 * SCALE, g.player.facing * 94, 0, 12 * SCALE, 58, 26, 22, false, false)
+            emit_sfx(mut g, SFX_CAST)
+            add_shake(mut g, 3)
+            spawn_burst(mut g, VFX_SLASH_CYAN, g.player.x + g.player.facing * 14 * SCALE, g.player.y - 14 * SCALE, 6, 36, 12)
+            dojo_record(mut g, 5)
+        }
+        if g.player.state_t >= 12 {
+            player_set_state(mut g, if g.player.on_ground { P_IDLE } else { P_FALL })
+        }
+        return
+    }
+
+    if cur_st == P_WARD_CAST {
+        step_player_gravity_move(mut g, 4, 3, 4)
+        if g.player.state_t == 3 {
+            g.player.ward_timer = 180
+            emit_sfx(mut g, SFX_WARD)
+            add_flash(mut g, FLASH_WARD, 7)
+            spawn_burst(mut g, VFX_WARD_SPARK, g.player.x, g.player.y - 14 * SCALE, 8, 38, 16)
+            dojo_record(mut g, 5)
+        }
+        if g.player.state_t >= 10 {
+            player_set_state(mut g, if g.player.on_ground { P_IDLE } else { P_FALL })
+        }
+        return
+    }
+
+    if cur_st == P_BLINK_STRIKE {
+        let t = g.player.state_t
+        if t == 3 {
+            spawn_ghost(mut g, g.player.x, g.player.y, g.player.facing, 12, 0)
+            spawn_burst(mut g, VFX_VIOLET_BLINK, g.player.x, g.player.y - 14 * SCALE, 7, 40, 14)
+            // Teleport behind or directly beside the boss!
+            let behind_dir = if g.player.x <= g.boss.x { 1 } else { -1 }
+            let target_x = clamp_i32(g.boss.x + behind_dir * 26 * SCALE, WALL_L + 10 * SCALE, WALL_R - 10 * SCALE)
+            let target_y = clamp_i32(g.boss.y - 6 * SCALE, 44 * SCALE, FLOOR_Y)
+            g.player.x = target_x
+            g.player.y = target_y
+            g.player.facing = 0 - behind_dir
+            g.player.vx = g.player.facing * 24
+            g.player.vy = -12
+            spawn_burst(mut g, VFX_VIOLET_BLINK, g.player.x, g.player.y - 14 * SCALE, 8, 44, 16)
+            emit_sfx(mut g, SFX_BLINK)
+            dojo_record(mut g, 5)
+        }
+        if t >= 4 && t <= 9 && !g.player.hit_landed {
+            let sx = g.player.x - 28 * SCALE
+            let sy = g.player.y - 36 * SCALE
+            g.player.p_hb_x = sx
+            g.player.p_hb_y = sy
+            g.player.p_hb_w = 56 * SCALE
+            g.player.p_hb_h = 40 * SCALE
+            if g.boss.state != B_DEAD && g.boss.state != B_VANISH {
+                let bx = g.boss.x - 18 * SCALE
+                let by = g.boss.y - 40 * SCALE
+                if rects_overlap(sx, sy, 56 * SCALE, 40 * SCALE, bx, by, 36 * SCALE, 42 * SCALE) {
+                    g.player.hit_landed = true
+                    apply_player_hit_to_boss(mut g, 32, 26, g.boss.x, g.boss.y - 18 * SCALE, true, true, DMG_HEAVY)
+                }
+            }
+        }
+        step_player_gravity_move(mut g, 4, 4, 5)
+        if t >= 14 {
+            player_set_state(mut g, if g.player.on_ground { P_IDLE } else { P_FALL })
+        }
+        return
+    }
+
+    // Handle all 10 Melee Attack States cleanly!
+    if cur_st == P_SLASH1 || cur_st == P_SLASH2 || cur_st == P_SLASH3 || cur_st == P_SLASH4 || cur_st == P_UP_SLASH || cur_st == P_AIR_SLASH || cur_st == P_POGO || cur_st == P_DASH_SLASH || cur_st == P_COUNTER_SLASH || cur_st == P_CHARGED_SLASH {
+        let startup: i32 = if cur_st == P_POGO { 1 }
+            else if cur_st == P_COUNTER_SLASH || cur_st == P_DASH_SLASH { 2 }
+            else if cur_st == P_CHARGED_SLASH || cur_st == P_SLASH4 { 4 }
+            else if cur_st == P_SLASH3 { 3 }
+            else { 2 }
+        let active_end: i32 = if cur_st == P_POGO { 12 }
+            else if cur_st == P_CHARGED_SLASH || cur_st == P_SLASH4 { 10 }
+            else if cur_st == P_COUNTER_SLASH || cur_st == P_DASH_SLASH { 8 }
+            else { 7 }
+        let total: i32 = if cur_st == P_CHARGED_SLASH { 18 }
+            else if cur_st == P_SLASH4 { 17 }
+            else if cur_st == P_POGO { 15 }
+            else { 13 }
+
+        // Slight air-control during air attacks / pogo
+        if !g.player.on_ground && (cur_st == P_POGO || cur_st == P_AIR_SLASH || cur_st == P_UP_SLASH) {
+            if hold_left { g.player.vx = clamp_i32(g.player.vx - 6, -42, 42) }
+            else if hold_right { g.player.vx = clamp_i32(g.player.vx + 6, -42, 42) }
+        }
+        let grav = if cur_st == P_AIR_SLASH { 3 } else if cur_st == P_POGO { 5 } else { 5 }
+        step_player_gravity_move(mut g, grav, 3, 4)
+
+        // Fire golden finisher shock-arc on Slash 4 & Charged Slash!
+        if (cur_st == P_SLASH4 || cur_st == P_CHARGED_SLASH) && g.player.state_t == startup {
+            let spd = if cur_st == P_CHARGED_SLASH { 88 } else { 76 }
+            let age = if cur_st == P_CHARGED_SLASH { 28 } else { 18 }
+            let admg = if cur_st == P_CHARGED_SLASH { 18 } else { 12 }
+            spawn_proj(mut g, PROJ_PLAYER_FINISHER, 0, g.player.x + g.player.facing * 16 * SCALE, g.player.y - 14 * SCALE, g.player.facing * spd, 0, 12 * SCALE, age, admg, 14, false, false)
+        }
+
+        // Compute attack hitbox
+        if !g.player.hit_landed && g.player.state_t >= startup && g.player.state_t <= active_end {
+            let sx: i32 = 0
+            let sy: i32 = 0
+            let sw: i32 = 0
+            let sh: i32 = 0
+            if cur_st == P_UP_SLASH {
+                sx = g.player.x - 22 * SCALE
+                sy = g.player.y - 54 * SCALE
+                sw = 44 * SCALE
+                sh = 44 * SCALE
+            } else if cur_st == P_POGO {
+                sx = g.player.x - 20 * SCALE
+                sy = g.player.y - 10 * SCALE
+                sw = 40 * SCALE
+                sh = 34 * SCALE
+            } else {
+                let reach: i32 = if cur_st == P_CHARGED_SLASH || cur_st == P_COUNTER_SLASH { 50 * SCALE }
+                    else if cur_st == P_SLASH4 || cur_st == P_DASH_SLASH { 44 * SCALE }
+                    else { 36 * SCALE }
+                sx = if g.player.facing > 0 { g.player.x - 4 * SCALE } else { g.player.x - reach + 4 * SCALE }
+                sy = g.player.y - 30 * SCALE
+                sw = reach
+                sh = 32 * SCALE
+            }
+            g.player.p_hb_x = sx
+            g.player.p_hb_y = sy
+            g.player.p_hb_w = sw
+            g.player.p_hb_h = sh
+
+            // 1. Pogo can bounce off pogoable ground shockwaves or orbs!
+            if cur_st == P_POGO {
+                let pi: u64 = 0
+                while pi < g.projs.len() {
+                    let pr = g.projs[pi]
+                    if pr.owner == 1 && pr.pogoable {
+                        if rects_overlap(sx, sy, sw, sh, pr.x - pr.radius, pr.y - pr.radius, pr.radius * 2, pr.radius * 2) {
+                            g.player.hit_landed = true
+                            g.player.vy = -96
+                            g.player.on_ground = false
+                            g.player.air_dash_used = false
+                            g.player.invul = clamp_i32(g.player.invul, 14, 60)
+                            g.player.mana = clamp_i32(g.player.mana + 15, 0, g.player.max_mana)
+                            emit_sfx(mut g, SFX_POGO)
+                            add_shake(mut g, 4)
+                            spawn_burst(mut g, VFX_POGO_RING, g.player.x, g.player.y + 4 * SCALE, 8, 38, 14)
+                            spawn_dmgnum(mut g, g.player.x, g.player.y - 16 * SCALE, 0, DMG_POGO)
+                            set_feedback(mut g, FB_POGO, 0)
+                            dojo_record(mut g, 4)
+                            g.hitstop = 3
+                            break
+                        }
+                    }
+                    pi += 1
+                }
+            }
+
+            // 2. Check hit against Boss!
+            if !g.player.hit_landed && g.boss.state != B_DEAD && g.boss.state != B_VANISH {
+                let bw = if g.boss.kind == BOSS_KALDOR { 42 * SCALE } else { 34 * SCALE }
+                let bh = if g.boss.kind == BOSS_KALDOR { 44 * SCALE } else { 38 * SCALE }
+                let bx = g.boss.x - bw / 2
+                let by = g.boss.y - bh
+                if rects_overlap(sx, sy, sw, sh, bx, by, bw, bh) {
+                    g.player.hit_landed = true
+                    let dmg: i32 = if cur_st == P_CHARGED_SLASH { 40 }
+                        else if cur_st == P_COUNTER_SLASH { 28 }
+                        else if cur_st == P_SLASH4 { 26 }
+                        else if cur_st == P_DASH_SLASH { 20 }
+                        else if cur_st == P_POGO || cur_st == P_UP_SLASH { 18 }
+                        else if cur_st == P_SLASH3 { 16 }
+                        else if cur_st == P_SLASH2 { 13 }
+                        else { 11 }
+                    let pdmg: i32 = if cur_st == P_CHARGED_SLASH { 36 }
+                        else if cur_st == P_COUNTER_SLASH { 28 }
+                        else if cur_st == P_SLASH4 { 24 }
+                        else if cur_st == P_POGO { 20 }
+                        else if cur_st == P_UP_SLASH || cur_st == P_DASH_SLASH { 16 }
+                        else { 10 }
+                    let is_heavy = cur_st == P_CHARGED_SLASH || cur_st == P_COUNTER_SLASH || cur_st == P_SLASH4
+                    let armor_br = cur_st == P_CHARGED_SLASH || cur_st == P_COUNTER_SLASH || cur_st == P_SLASH4
+                    let dkind = if cur_st == P_COUNTER_SLASH { DMG_COUNTER } else if cur_st == P_POGO { DMG_POGO } else if is_heavy { DMG_HEAVY } else { DMG_NORMAL }
+                    let mana_g = if cur_st == P_COUNTER_SLASH || cur_st == P_CHARGED_SLASH { 14 } else { 9 }
+                    g.player.mana = clamp_i32(g.player.mana + mana_g, 0, g.player.max_mana)
+                    let hx = (g.player.x + g.boss.x) / 2
+                    let hy = g.boss.y - 18 * SCALE
+
+                    if cur_st == P_POGO {
+                        g.player.vy = -96
+                        g.player.on_ground = false
+                        g.player.air_dash_used = false
+                        g.player.invul = clamp_i32(g.player.invul, 14, 60)
+                        emit_sfx(mut g, SFX_POGO)
+                        spawn_burst(mut g, VFX_POGO_RING, g.player.x, g.player.y + 4 * SCALE, 8, 38, 14)
+                        set_feedback(mut g, FB_POGO, 0)
+                        dojo_record(mut g, 4)
+                    } else if cur_st == P_COUNTER_SLASH {
+                        set_feedback(mut g, FB_COUNTER, 0)
+                        dojo_record(mut g, 1)
+                    } else if cur_st == P_SLASH4 || cur_st == P_CHARGED_SLASH {
+                        dojo_record(mut g, 0)
+                    } else if cur_st == P_DASH_SLASH && g.tut_dodged {
+                        dojo_record(mut g, 3)
+                    }
+
+                    apply_player_hit_to_boss(mut g, dmg, pdmg, hx, hy, is_heavy, armor_br, dkind)
+                }
+            }
+        }
+
+        // Jump-cancel out of recovery for snappy aerial combos!
+        if g.player.state_t >= active_end + 1 && g.player.jump_buf > 0 && g.player.coyote > 0 {
+            g.player.jump_buf = 0
+            g.player.coyote = 0
+            g.player.on_ground = false
+            g.player.vy = -94
+            player_set_state(mut g, P_JUMP)
+            emit_sfx(mut g, SFX_JUMP)
+            return
+        }
+
+        // Chain ground 4-hit combo smoothly (or cancel into Up-Slash / Art!)
+        if g.player.state_t >= active_end && g.player.slash_buf > 0 && (cur_st == P_SLASH1 || cur_st == P_SLASH2 || cur_st == P_SLASH3 || cur_st == P_DASH_SLASH || cur_st == P_COUNTER_SLASH) {
+            g.player.slash_buf = 0
+            if hold_up {
+                start_attack_move(mut g, P_UP_SLASH, hold_left, hold_right)
+                return
+            }
+            let next_st = if cur_st == P_SLASH1 || cur_st == P_DASH_SLASH { P_SLASH2 }
+                else if cur_st == P_SLASH2 || cur_st == P_COUNTER_SLASH { P_SLASH3 }
+                else { P_SLASH4 }
+            g.player.combo_step = if next_st == P_SLASH2 { 1 } else if next_st == P_SLASH3 { 2 } else { 3 }
+            g.player.combo_window = 28
+            start_attack_move(mut g, next_st, hold_left, hold_right)
+            return
+        }
+
+        // Cancel slash recovery into Arcane Art (Slash-Slash-Art combo route!)
+        if g.player.state_t >= active_end && g.player.art_buf > 0 && g.player.mana >= 25 {
+            g.player.art_buf = 0
+            g.player.mana -= 25
+            if g.boss.state != B_VANISH {
+                if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
+            }
+            if hold_up && g.boss.state != B_VANISH {
+                g.player.invul = 16
+                player_set_state(mut g, P_BLINK_STRIKE)
+            } else if hold_down {
+                player_set_state(mut g, P_WARD_CAST)
+            } else {
+                player_set_state(mut g, P_CAST_CRESCENT)
+            }
+            return
+        }
+
+        // Pogo ends immediately on touching ground
+        if cur_st == P_POGO && g.player.on_ground && g.player.state_t >= 4 {
+            player_set_state(mut g, P_IDLE)
+            return
+        }
+
+        if g.player.state_t >= total {
+            player_set_state(mut g, if g.player.on_ground { P_IDLE } else { P_FALL })
+        }
+        return
+    }
+
+    // Normal locomotion (Idle / Run / Jump / Fall)
+    let r_dir: i32 = if hold_right { 1 } else { 0 }
+    let l_dir: i32 = if hold_left { 1 } else { 0 }
+    let move_dir: i32 = r_dir - l_dir
+    let max_spd: i32 = if g.player.charge_t >= 10 { 26 } else { 44 }
+    if move_dir != 0 {
+        g.player.facing = move_dir
+        let target_vx = move_dir * max_spd
+        let accel = if g.player.on_ground { 14 } else { 10 }
+        if g.player.vx < target_vx {
+            g.player.vx = clamp_i32(g.player.vx + accel, -max_spd, target_vx)
+        } else if g.player.vx > target_vx {
+            g.player.vx = clamp_i32(g.player.vx - accel, target_vx, max_spd)
+        }
+    } else {
+        let fric = if g.player.on_ground { 14 } else { 5 }
+        if g.player.vx > 0 {
+            g.player.vx = clamp_i32(g.player.vx - fric, 0, max_spd)
+        } else if g.player.vx < 0 {
+            g.player.vx = clamp_i32(g.player.vx + fric, -max_spd, 0)
+        }
+    }
+
+    // Jump with generous 7f coyote time + 9f jump buffer
+    if g.player.jump_buf > 0 && g.player.coyote > 0 {
+        g.player.jump_buf = 0
+        g.player.coyote = 0
+        g.player.on_ground = false
+        g.player.vy = -94
+        player_set_state(mut g, P_JUMP)
+        emit_sfx(mut g, SFX_JUMP)
+    }
+
+    // Variable jump height
+    if !hold_jump && g.player.vy < -36 {
+        g.player.vy = g.player.vy * 3 / 4
+    }
+
+    // Charged Rune Cleave on Slash Release!
+    if charge_released {
+        g.player.slash_buf = 0
+        start_attack_move(mut g, P_CHARGED_SLASH, hold_left, hold_right)
+        return
+    }
+
+    // Directional Arcane Arts (25 mana)
+    if g.player.art_buf > 0 && g.player.mana >= 25 {
+        g.player.art_buf = 0
+        g.player.mana -= 25
+        if g.boss.state != B_VANISH {
+            if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
+        }
+        if hold_up && g.boss.state != B_VANISH {
+            g.player.invul = 16
+            player_set_state(mut g, P_BLINK_STRIKE)
+        } else if hold_down {
+            player_set_state(mut g, P_WARD_CAST)
+        } else {
+            player_set_state(mut g, P_CAST_CRESCENT)
+        }
+        return
+    }
+
+    // Start Slash (Flash Counter / Pogo / Up-Slash / Air Slash / 4-Hit Ground String)
+    if g.player.slash_buf > 0 {
+        g.player.slash_buf = 0
+        if g.player.counter_window > 0 {
+            start_attack_move(mut g, P_COUNTER_SLASH, hold_left, hold_right)
+            return
+        }
+        if !g.player.on_ground && hold_down {
+            start_attack_move(mut g, P_POGO, hold_left, hold_right)
+            return
+        }
+        if hold_up {
+            start_attack_move(mut g, P_UP_SLASH, hold_left, hold_right)
+            return
+        }
+        if !g.player.on_ground {
+            start_attack_move(mut g, P_AIR_SLASH, hold_left, hold_right)
+            return
+        }
+        let next_st = if g.player.combo_step == 1 { P_SLASH2 }
+            else if g.player.combo_step == 2 { P_SLASH3 }
+            else if g.player.combo_step == 3 { P_SLASH4 }
+            else { P_SLASH1 }
+        g.player.combo_step = (g.player.combo_step + 1) % 4
+        g.player.combo_window = 28
+        start_attack_move(mut g, next_st, hold_left, hold_right)
+        return
+    }
+
+    // Integrate physics
+    g.player.vy += 5
+    if g.player.vy > 110 { g.player.vy = 110 }
+    g.player.x = clamp_i32(g.player.x + g.player.vx, WALL_L, WALL_R)
+    g.player.y += g.player.vy
+    if g.player.y >= FLOOR_Y {
+        g.player.y = FLOOR_Y
+        g.player.vy = 0
+        g.player.on_ground = true
+        g.player.air_dash_used = false
+    } else {
+        g.player.on_ground = false
+    }
+
+    if !g.player.on_ground {
+        g.player.state = if g.player.vy < 0 { P_JUMP } else { P_FALL }
+    } else if abs_i32(g.player.vx) > 4 {
+        g.player.state = P_RUN
+    } else {
+        g.player.state = P_IDLE
+    }
+}
+
+priv fn step_boss_hitbox_vs_player(mut g: Game) {
+    if g.boss.hb_kind == 0 || g.boss.hit_done { return }
+    if g.player.state == P_DEAD { return }
+
+    // Slightly forgiving player hurtbox (14x22 instead of 16x24)
+    let px = g.player.x - 7 * SCALE
+    let py = g.player.y - 22 * SCALE
+    let pw = 14 * SCALE
+    let ph = 22 * SCALE
+
+    if !rects_overlap(px, py, pw, ph, g.boss.hb_x, g.boss.hb_y, g.boss.hb_w, g.boss.hb_h) {
+        return
+    }
+
+    if g.boss.hb_kind == 1 {
+        // Parryable boss melee attack!
+        if g.player.state == P_PARRY_ACTIVE {
+            g.boss.hit_done = true
+            let sx = (g.player.x + g.boss.x) / 2
+            let sy = g.player.y - 16 * SCALE
+            trigger_perfect_parry(mut g, g.boss.attack_weight, sx, sy, false)
+            return
+        }
+        if g.player.state == P_PARRY_LATE {
+            g.boss.hit_done = true
+            let sx = (g.player.x + g.boss.x) / 2
+            let sy = g.player.y - 16 * SCALE
+            trigger_late_deflect(mut g, g.boss.attack_weight, sx, sy)
+            return
+        }
+        if g.player.invul == 0 {
+            g.boss.hit_done = true
+            hurt_player(mut g, g.boss.x, false)
+        }
+    } else if g.boss.hb_kind == 2 {
+        // CRIMSON UNPARRYABLE attack!
+        if g.player.invul > 0 {
+            if (g.player.state == P_DASH || g.player.state == P_DASH_SLASH) && !g.tut_dodged {
+                g.tut_dodged = true
+                spawn_burst(mut g, VFX_SLASH_CYAN, g.player.x, g.player.y - 14 * SCALE, 8, 40, 14)
+                set_feedback(mut g, FB_PHASE_DASH, 0)
+                dojo_record(mut g, 3)
+            }
+            return
+        }
+        g.boss.hit_done = true
+        let crushed = g.player.state == P_PARRY_ACTIVE || g.player.state == P_PARRY_LATE
+        hurt_player(mut g, g.boss.x, crushed)
+    }
+}
+
+priv fn step_projectiles(mut g: Game) {
+    let i: u64 = 0
+    while i < g.projs.len() {
+        let p = g.projs[i]
+        let nx = p.x + p.vx
+        let ny = p.y + p.vy
+        let nage = p.age + 1
+        let dead = nage >= p.max_age || nx < 0 || nx > ARENA_W || ny < 0 || ny > FLOOR_Y + 12 * SCALE
+
+        if dead {
+            swap_del(mut g.projs, i)
+            continue
+        }
+
+        let updated = Projectile { x: nx, y: ny, age: nage, ..p }
+        g.projs[i] = updated
+
+        if updated.owner == 0 {
+            // Player projectile -> hits boss!
+            if g.boss.state != B_DEAD && g.boss.state != B_VANISH {
+                let bw = if g.boss.kind == BOSS_KALDOR { 42 * SCALE } else { 34 * SCALE }
+                let bh = if g.boss.kind == BOSS_KALDOR { 44 * SCALE } else { 38 * SCALE }
+                let bx = g.boss.x - bw / 2
+                let by = g.boss.y - bh
+                if rects_overlap(nx - updated.radius, ny - updated.radius, updated.radius * 2, updated.radius * 2, bx, by, bw, bh) {
+                    let is_ref = updated.kind == PROJ_REFLECTED_ORB
+                    let dkind = if is_ref { DMG_REFLECT } else { DMG_HEAVY }
+                    apply_player_hit_to_boss(mut g, updated.damage, updated.posture_dmg, nx, ny, is_ref, true, dkind)
+                    swap_del(mut g.projs, i)
+                    continue
+                }
+            }
+        } else {
+            // Boss projectile -> check player parry or hit!
+            let px = g.player.x - 8 * SCALE
+            let py = g.player.y - 22 * SCALE
+            let pw = 16 * SCALE
+            let ph = 22 * SCALE
+            let pr_h = if updated.kind == PROJ_CRIMSON_PILLAR { 44 * SCALE } else { updated.radius }
+            if rects_overlap(nx - updated.radius, ny - pr_h, updated.radius * 2, pr_h * 2, px, py, pw, ph) {
+                if updated.parryable && (g.player.state == P_PARRY_ACTIVE || g.player.state == P_PARRY_LATE) {
+                    // REFLECT SPELL RIGHT BACK AT BOSS!
+                    let dx = g.boss.x - nx
+                    let dy = (g.boss.y - 18 * SCALE) - ny
+                    let mag = abs_i32(dx) + abs_i32(dy)
+                    let m = if mag > 0 { mag } else { 1 }
+                    let rvx = dx * 116 / m
+                    let rvy = dy * 116 / m
+                    g.projs[i] = Projectile {
+                        kind: PROJ_REFLECTED_ORB,
+                        owner: 0,
+                        x: nx,
+                        y: ny,
+                        vx: rvx,
+                        vy: rvy,
+                        radius: 11 * SCALE,
+                        age: 0,
+                        max_age: 75,
+                        damage: 36,
+                        posture_dmg: 38,
+                        parryable: false,
+                        pogoable: false,
+                    }
+                    trigger_perfect_parry(mut g, 0, nx, ny, true)
+                    i += 1
+                    continue
+                }
+                if g.player.invul == 0 {
+                    let crushed = !updated.parryable && (g.player.state == P_PARRY_ACTIVE || g.player.state == P_PARRY_LATE)
+                    hurt_player(mut g, nx, crushed)
+                    if updated.kind != PROJ_CRIMSON_PILLAR {
+                        swap_del(mut g.projs, i)
+                        continue
+                    }
+                }
+            }
+        }
+        i += 1
+    }
+}
+
+priv fn step_vfx(mut g: Game) {
+    let i: u64 = 0
+    while i < g.vfx.len() {
+        let v = g.vfx[i]
+        if v.life <= 1 {
+            swap_del(mut g.vfx, i)
+        } else {
+            g.vfx[i] = Vfx {
+                kind: v.kind,
+                x: v.x + v.vx,
+                y: v.y + v.vy,
+                vx: v.vx * 9 / 10,
+                vy: v.vy + 2,
+                life: v.life - 1,
+            }
+            i += 1
+        }
+    }
+    let j: u64 = 0
+    while j < g.ghosts.len() {
+        let gh = g.ghosts[j]
+        if gh.life <= 1 {
+            swap_del(mut g.ghosts, j)
+        } else {
+            g.ghosts[j] = Ghost { life: gh.life - 1, ..gh }
+            j += 1
+        }
+    }
+    let k: u64 = 0
+    while k < g.dmgnums.len() {
+        let d = g.dmgnums[k]
+        if d.life <= 1 {
+            swap_del(mut g.dmgnums, k)
+        } else {
+            g.dmgnums[k] = DmgNum { y: d.y - 5, life: d.life - 1, ..d }
+            k += 1
+        }
+    }
+}
+
+pub fn step_game(mut g: Game, input: i32) {
+    g.sfx_mask = 0
+    if g.shake_mag > 0 { g.shake_mag -= 1 }
+    if g.flash_timer > 0 { g.flash_timer -= 1 }
+    if g.tut_banner > 0 { g.tut_banner -= 1 }
+    if g.feedback_timer > 0 { g.feedback_timer -= 1 }
+
+    if g.mode == MODE_TITLE {
+        g.prev_input = input
+        return
+    }
+
+    if g.mode == MODE_INTRO {
+        step_vfx(mut g)
+        g.mode_timer -= 1
+        if g.mode_timer <= 0 {
+            g.mode = MODE_PLAYING
+        }
+        g.prev_input = input
+        return
+    }
+
+    if g.mode == MODE_BOSS_CLEAR {
+        step_vfx(mut g)
+        g.mode_timer -= 1
+        if g.mode_timer <= 0 {
+            if g.rush_mode == 1 && g.boss_index < 3 {
+                reset_for_boss(mut g, g.boss_index + 1, true)
+            } else {
+                g.mode = MODE_VICTORY
+                g.mode_timer = 0
+            }
+        }
+        g.prev_input = input
+        return
+    }
+
+    if g.mode == MODE_VICTORY || g.mode == MODE_GAME_OVER {
+        step_vfx(mut g)
+        g.mode_timer += 1
+        g.prev_input = input
+        return
+    }
+
+    // Hitstop freeze-frame (allows input buffering during hitstop!)
+    if g.hitstop > 0 {
+        let pressed = input & (0 - 1 - g.prev_input)
+        if (pressed & IN_JUMP) != 0 { g.player.jump_buf = 9 }
+        if (pressed & IN_SLASH) != 0 { g.player.slash_buf = 9 }
+        if (pressed & IN_PARRY) != 0 { g.player.parry_buf = 8 }
+        if (pressed & IN_DASH) != 0 { g.player.dash_buf = 9 }
+        if (pressed & IN_ART) != 0 { g.player.art_buf = 9 }
+        if (pressed & IN_ULT) != 0 { g.player.ult_buf = 9 }
+        g.hitstop -= 1
+        g.prev_input = input
+        return
+    }
+
+    g.tick += 1
+    // Gentle HP & mana auto-regen in Dojo practice
+    if g.boss.kind == BOSS_DOJO {
+        if g.player.hp < g.player.max_hp && g.tick % 75 == 0 {
+            g.player.hp += 1
+        }
+        if g.player.mana < 50 && g.tick % 45 == 0 {
+            g.player.mana = clamp_i32(g.player.mana + 10, 0, g.player.max_mana)
+        }
+    }
+    step_player(mut g, input)
+    step_boss(mut g)
+    step_boss_hitbox_vs_player(mut g)
+    step_projectiles(mut g)
+    step_vfx(mut g)
+
+    if g.boss.state == B_DEAD && g.mode == MODE_PLAYING {
+        if g.boss.state_t >= 55 {
+            g.mode = MODE_BOSS_CLEAR
+            g.mode_timer = 75
+        }
+    }
+
+    g.prev_input = input
+}
+
+pub fn write_snapshot(g: Game, mut out: [i32]) -> i32 {
+    if out.len() < SNAPSHOT_LEN { return 0 }
+    // Header [0..25]
+    out[0] = g.mode
+    out[1] = g.boss_index
+    out[2] = g.tick
+    out[3] = g.hitstop
+    out[4] = g.shake_mag
+    out[5] = g.flash_type
+    out[6] = g.flash_timer
+    out[7] = g.mode_timer
+    out[8] = g.total_parries
+    out[9] = g.parry_streak
+    out[10] = g.max_parry_streak
+    out[11] = g.damage_taken
+    out[12] = g.rush_mode
+    out[13] = g.sfx_mask
+    out[14] = g.sfx_parry_pitch
+    out[15] = compute_rank(g)
+    out[16] = g.tut_step
+    out[17] = g.tut_prog
+    out[18] = g.tut_goal
+    out[19] = g.tut_banner
+    out[20] = g.dojo_behavior
+    out[21] = g.feedback_kind
+    out[22] = g.feedback_timer
+    out[23] = g.feedback_delta
+    out[24] = g.combo_dmg
+    out[25] = g.player.combo_hits
+
+    // Player [32..54]
+    out[32] = g.player.x
+    out[33] = g.player.y
+    out[34] = g.player.vx
+    out[35] = g.player.vy
+    out[36] = g.player.facing
+    out[37] = g.player.state
+    out[38] = g.player.state_t
+    out[39] = g.player.hp
+    out[40] = g.player.max_hp
+    out[41] = g.player.mana
+    out[42] = g.player.max_mana
+    out[43] = g.player.invul
+    out[44] = g.player.dash_cd
+    out[45] = g.player.combo_step
+    out[46] = if can_riposte(g) { 1 } else { 0 }
+    out[47] = g.player.charge_t
+    out[48] = g.player.counter_window
+    out[49] = g.player.ward_timer
+    out[50] = g.player.parry_window_cur
+    out[51] = g.player.p_hb_x
+    out[52] = g.player.p_hb_y
+    out[53] = g.player.p_hb_w
+    out[54] = g.player.p_hb_h
+
+    // Boss [56..82]
+    out[56] = g.boss.x
+    out[57] = g.boss.y
+    out[58] = g.boss.vx
+    out[59] = g.boss.vy
+    out[60] = g.boss.facing
+    out[61] = g.boss.state
+    out[62] = g.boss.state_t
+    out[63] = g.boss.state_dur
+    out[64] = g.boss.attack_id
+    out[65] = g.boss.hp
+    out[66] = g.boss.max_hp
+    out[67] = g.boss.posture
+    out[68] = g.boss.max_posture
+    out[69] = g.boss.phase
+    out[70] = g.boss.hurt_flash
+    out[71] = g.boss.hb_kind
+    out[72] = g.boss.hb_x
+    out[73] = g.boss.hb_y
+    out[74] = g.boss.hb_w
+    out[75] = g.boss.hb_h
+    out[76] = g.boss.tele_x
+    out[77] = g.boss.tele_y
+    out[78] = g.boss.tele_x2
+    out[79] = g.boss.tele_x3
+    out[80] = g.boss.tele_kind
+    out[81] = g.boss.armor
+    out[82] = g.boss.sub_step
+
+    // Counts [88..91]
+    let pc = g.projs.len()
+    let vc = g.vfx.len()
+    let gc = g.ghosts.len()
+    let dc = g.dmgnums.len()
+    out[88] = pc.to_i32()
+    out[89] = vc.to_i32()
+    out[90] = gc.to_i32()
+    out[91] = dc.to_i32()
+
+    // Projectiles [96..223] (16 * 8)
+    for i in 0..pc {
+        let base = 96 + i * 8
+        let p = g.projs[i]
+        out[base] = p.kind
+        out[base + 1] = p.owner
+        out[base + 2] = p.x
+        out[base + 3] = p.y
+        out[base + 4] = p.vx
+        out[base + 5] = p.vy
+        out[base + 6] = p.radius
+        let flags: i32 = (if p.parryable { 1 } else { 0 }) | (if p.pogoable { 2 } else { 0 })
+        out[base + 7] = flags
+    }
+
+    // VFX [224..403] (30 * 6)
+    for i in 0..vc {
+        let base = 224 + i * 6
+        let v = g.vfx[i]
+        out[base] = v.kind
+        out[base + 1] = v.x
+        out[base + 2] = v.y
+        out[base + 3] = v.vx
+        out[base + 4] = v.vy
+        out[base + 5] = v.life
+    }
+
+    // Ghosts [416..455] (8 * 5)
+    for i in 0..gc {
+        let base = 416 + i * 5
+        let gh = g.ghosts[i]
+        out[base] = gh.x
+        out[base + 1] = gh.y
+        out[base + 2] = gh.facing
+        out[base + 3] = gh.life
+        out[base + 4] = gh.is_boss
+    }
+
+    // Damage numbers [464..513] (10 * 5)
+    for i in 0..dc {
+        let base = 464 + i * 5
+        let d = g.dmgnums[i]
+        out[base] = d.x
+        out[base + 1] = d.y
+        out[base + 2] = d.val
+        out[base + 3] = d.kind
+        out[base + 4] = d.life
+    }
+
+    SNAPSHOT_LEN.to_i32()
+}

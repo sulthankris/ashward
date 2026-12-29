@@ -1,0 +1,238 @@
+namespace ashward
+
+test "perfect parry grants flash counter window, mana, posture, and resets parry cd" {
+    let g = new_game(BOSS_VEYR, 1)
+    g.mode = MODE_PLAYING
+    g.player.x = 120 * SCALE
+    g.player.y = FLOOR_Y
+    g.player.mana = 0
+    g.boss.x = 152 * SCALE
+    g.boss.y = FLOOR_Y
+    g.boss.facing = -1
+    g.boss.state = B_ATTACK_PARRY
+    g.boss.hb_kind = 1
+    g.boss.hb_x = 100 * SCALE
+    g.boss.hb_y = FLOOR_Y - 32 * SCALE
+    g.boss.hb_w = 56 * SCALE
+    g.boss.hb_h = 34 * SCALE
+    g.boss.attack_weight = 30
+    g.boss.hit_done = false
+
+    step_game(mut g, IN_PARRY)
+
+    assert g.player.hp == g.player.max_hp
+    assert g.total_parries == 1
+    assert g.parry_streak == 1
+    assert g.player.mana == 28
+    assert g.player.parry_cd == 0
+    assert g.player.counter_window > 0
+    assert g.boss.posture >= 28
+
+    // Wait out hitstop, then press SLASH to trigger Flash Counter!
+    for _i in 0..8u64 { step_game(mut g, 0) }
+    step_game(mut g, IN_SLASH)
+    assert g.player.state == P_COUNTER_SLASH
+}
+
+test "late deflect grace window saves player HP with LATE feedback" {
+    let g = new_game(BOSS_VEYR, 1)
+    g.mode = MODE_PLAYING
+    g.player.x = 120 * SCALE
+    g.player.y = FLOOR_Y
+    g.player.state = P_PARRY_LATE
+    g.player.state_t = 2
+    g.boss.x = 152 * SCALE
+    g.boss.y = FLOOR_Y
+    g.boss.state = B_ATTACK_PARRY
+    g.boss.hb_kind = 1
+    g.boss.hb_x = 100 * SCALE
+    g.boss.hb_y = FLOOR_Y - 32 * SCALE
+    g.boss.hb_w = 56 * SCALE
+    g.boss.hb_h = 34 * SCALE
+    g.boss.attack_weight = 30
+    g.boss.hit_done = false
+
+    step_game(mut g, 0)
+    assert g.player.hp == g.player.max_hp
+    assert (g.sfx_mask & SFX_LATE_DEFLECT) != 0
+    assert g.feedback_kind == FB_LATE
+}
+
+test "crimson unparryable crushes parry, dash avoids it, and dash cancels into dash-slash" {
+    let g1 = new_game(BOSS_VEYR, 1)
+    g1.mode = MODE_PLAYING
+    g1.player.x = 120 * SCALE
+    g1.player.y = FLOOR_Y
+    g1.boss.x = 148 * SCALE
+    g1.boss.y = FLOOR_Y
+    g1.boss.facing = -1
+    g1.boss.attack_id = 2
+    g1.boss.state = B_ATTACK_CRIMSON
+    g1.boss.state_dur = 17
+    g1.boss.hit_done = false
+
+    step_game(mut g1, IN_PARRY)
+    assert g1.player.hp == g1.player.max_hp - 1
+    assert (g1.sfx_mask & SFX_CRUSH) != 0
+
+    let g2 = new_game(BOSS_VEYR, 1)
+    g2.mode = MODE_PLAYING
+    g2.player.x = 120 * SCALE
+    g2.player.y = FLOOR_Y
+    g2.boss.x = 148 * SCALE
+    g2.boss.y = FLOOR_Y
+    g2.boss.facing = -1
+    g2.boss.attack_id = 2
+    g2.boss.state = B_ATTACK_CRIMSON
+    g2.boss.state_dur = 17
+    g2.boss.hit_done = false
+
+    step_game(mut g2, IN_DASH | IN_RIGHT)
+    assert g2.player.hp == g2.player.max_hp
+    // Dash-cancel into Dash-Slash after frame 3
+    step_game(mut g2, IN_RIGHT)
+    step_game(mut g2, IN_RIGHT)
+    step_game(mut g2, IN_SLASH | IN_RIGHT)
+    assert g2.player.state == P_DASH_SLASH
+}
+
+test "down-thrust pogo bounces off ground shockwave and restores air dash" {
+    let g = new_game(BOSS_VEYR, 0)
+    g.mode = MODE_PLAYING
+    g.player.x = 140 * SCALE
+    g.player.y = FLOOR_Y - 24 * SCALE
+    g.player.on_ground = false
+    g.player.air_dash_used = true
+    spawn_proj(mut g, PROJ_SHOCKWAVE, 1, 140 * SCALE, FLOOR_Y - 7 * SCALE, -46, 0, 12 * SCALE, 60, 1, 0, false, true)
+
+    step_game(mut g, IN_DOWN | IN_SLASH)
+    assert g.player.state == P_POGO
+    step_game(mut g, 0)
+    assert g.player.vy < -50
+    assert !g.player.air_dash_used
+    assert g.feedback_kind == FB_POGO
+}
+
+test "kaldor runic armor shatters on charged cleave or arcane crescent" {
+    let g = new_game(BOSS_KALDOR, 0)
+    g.mode = MODE_PLAYING
+    g.player.x = 150 * SCALE
+    g.player.y = FLOOR_Y
+    g.player.facing = 1
+    g.boss.x = 192 * SCALE
+    g.boss.y = FLOOR_Y
+    g.boss.armor = 2
+    g.boss.state = B_GUARD
+    g.boss.state_dur = 42
+
+    // Charge Slash for 24 frames then release -> Charged Rune Cleave!
+    for _i in 0..24u64 {
+        step_game(mut g, IN_SLASH)
+        g.boss.state = B_GUARD
+        g.boss.state_t = 1
+    }
+    step_game(mut g, 0)
+    assert g.player.state == P_CHARGED_SLASH
+    for _i in 0..6u64 { step_game(mut g, 0) }
+    assert g.boss.armor == 0
+    assert g.feedback_kind == FB_ARMOR_BREAK
+}
+
+test "aegis ward absorbs incoming crimson damage completely" {
+    let g = new_game(BOSS_MALAKOR, 0)
+    g.mode = MODE_PLAYING
+    g.player.x = 120 * SCALE
+    g.player.y = FLOOR_Y
+    g.player.mana = 50
+    // Cast Down + Art for Aegis Ward
+    step_game(mut g, IN_DOWN | IN_ART)
+    for _i in 0..5u64 { step_game(mut g, 0) }
+    assert g.player.ward_timer > 0
+
+    // Hit player with Crimson Guillotine hitbox
+    g.boss.x = 144 * SCALE
+    g.boss.y = FLOOR_Y
+    g.boss.facing = -1
+    g.boss.attack_id = 2
+    g.boss.state = B_ATTACK_CRIMSON
+    g.boss.state_dur = 10
+    g.boss.hit_done = false
+
+    step_game(mut g, 0)
+    assert g.player.hp == g.player.max_hp
+    assert g.player.ward_timer == 0
+    assert g.feedback_kind == FB_WARD_BLOCK
+}
+
+test "parrying an enemy arcane orb reflects it back at the boss" {
+    let g = new_game(BOSS_SERAPHINA, 0)
+    g.mode = MODE_PLAYING
+    g.player.x = 100 * SCALE
+    g.player.y = FLOOR_Y
+    g.boss.x = 220 * SCALE
+    g.boss.y = FLOOR_Y - 12 * SCALE
+    spawn_proj(mut g, PROJ_ARCANE_ORB, 1, 108 * SCALE, FLOOR_Y - 14 * SCALE, -48, 0, 9 * SCALE, 80, 1, 32, true, true)
+
+    step_game(mut g, IN_PARRY)
+    assert g.total_parries == 1
+    assert (g.sfx_mask & SFX_REFLECT) != 0
+    assert g.projs.len() == 1
+    assert g.projs[0].owner == 0
+    assert g.projs[0].kind == PROJ_REFLECTED_ORB
+    assert g.projs[0].vx > 0
+}
+
+test "staggered boss can be executed with runic riposte and heals player" {
+    let g = new_game(BOSS_MALAKOR, 0)
+    g.mode = MODE_PLAYING
+    g.player.hp = 3
+    g.player.x = 160 * SCALE
+    g.player.y = FLOOR_Y
+    g.boss.x = 188 * SCALE
+    g.boss.y = FLOOR_Y
+    g.boss.state = B_STAGGERED
+    g.boss.state_dur = 140
+    g.boss.posture = g.boss.max_posture
+    let before_hp = g.boss.hp
+
+    assert can_riposte(g)
+    step_game(mut g, IN_ART)
+
+    assert g.player.hp == 4
+    assert g.boss.hp == before_hp - 70
+    assert g.boss.posture == 0
+    assert (g.sfx_mask & SFX_RIPOSTE) != 0
+}
+
+test "dojo 7-lesson path and dojo commands work cleanly" {
+    let g = new_game(BOSS_DOJO, 2)
+    assert g.tut_step == 0 && g.tut_goal == 1
+    dojo_record(mut g, 0)
+    assert g.tut_step == 1 && g.tut_goal == 2
+    dojo_command(mut g, CMD_SET_DRILL, 6)
+    assert g.tut_step == 6 && g.boss.posture == 78
+    dojo_record(mut g, 6)
+    assert g.tut_step == 7
+    dojo_command(mut g, CMD_SET_BEHAVIOR, DOJO_ARMOR)
+    assert g.dojo_behavior == DOJO_ARMOR && g.boss.armor == 2
+}
+
+test "fuzz simulation maintains all invariants across all 4 bosses and dojo" (seed: u64, mut random: std.Tape) {
+    let boss_id = random.pick(5).to_i32()
+    let g = new_game(boss_id, 1)
+    g.rng = (seed & 0xFFFF_FFFF).to_u32()
+    g.mode = MODE_PLAYING
+
+    for _step in 0..240u64 {
+        let inp = random.pick(1024).to_i32()
+        step_game(mut g, inp)
+        assert g.player.hp >= 0 && g.player.hp <= g.player.max_hp
+        assert g.player.mana >= 0 && g.player.mana <= g.player.max_mana
+        assert g.player.x >= WALL_L && g.player.x <= WALL_R
+        assert g.player.y <= FLOOR_Y
+        assert g.boss.hp >= 0 && g.boss.hp <= g.boss.max_hp
+        assert g.boss.posture >= 0 && g.boss.posture <= g.boss.max_posture
+        assert g.projs.len() <= 16
+        assert g.vfx.len() <= 30
+    }
+}
