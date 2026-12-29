@@ -71,17 +71,35 @@ pub fn dojo_command(mut g: Game, cmd: i32, arg: i32) {
     }
 }
 
+pub fn set_assist(mut g: Game, parry_pct: i32, dmg_mode: i32) {
+    g.assist_parry_pct = clamp_i32(parry_pct, 100, 160)
+    g.assist_dmg_mode = clamp_i32(dmg_mode, 0, 2)
+}
+
+priv fn clear_player_buffers(mut g: Game) {
+    g.player.jump_buf = 0
+    g.player.slash_buf = 0
+    g.player.parry_buf = 0
+    g.player.dash_buf = 0
+    g.player.art_buf = 0
+    g.player.ult_buf = 0
+    g.player.charge_t = 0
+}
+
 pub fn new_game(boss_idx: i32, rush: i32) -> Game {
     let idx = clamp_i32(boss_idx, 0, 4)
+    let intro_bit: i32 = if idx == BOSS_DOJO { 0 } else { 1 << idx }
     let g = Game {
         mode: if idx == BOSS_DOJO { MODE_PLAYING } else { MODE_INTRO },
         boss_index: idx,
         rush_mode: rush,
-        mode_timer: if idx == BOSS_DOJO { 0 } else { 55 },
+        mode_timer: if idx == BOSS_DOJO { 0 } else { 52 },
         tut_step: 0,
         tut_prog: 0,
         tut_goal: 1,
         dojo_behavior: DOJO_GUIDED,
+        seen_intro_mask: intro_bit,
+        attempts: 1,
         player: Player {},
         boss: init_boss(idx),
     }
@@ -90,9 +108,21 @@ pub fn new_game(boss_idx: i32, rush: i32) -> Game {
 
 pub fn reset_for_boss(mut g: Game, boss_idx: i32, keep_stats: bool) {
     let idx = clamp_i32(boss_idx, 0, 4)
+    let same_boss = idx == g.boss_index && !keep_stats
+    let intro_bit: i32 = if idx == BOSS_DOJO { 0 } else { 1 << idx }
+    let already_seen = idx != BOSS_DOJO && (g.seen_intro_mask & intro_bit) != 0
+    if idx != BOSS_DOJO {
+        g.seen_intro_mask = g.seen_intro_mask | intro_bit
+    }
+    if same_boss {
+        g.attempts += 1
+    } else if !keep_stats {
+        g.attempts = 1
+    }
     g.boss_index = idx
-    g.mode = if idx == BOSS_DOJO { MODE_PLAYING } else { MODE_INTRO }
-    g.mode_timer = if idx == BOSS_DOJO { 0 } else { 55 }
+    // Sub-1s instant retry: auto-skip boss intro on Attempt 2+!
+    g.mode = if idx == BOSS_DOJO || already_seen { MODE_PLAYING } else { MODE_INTRO }
+    g.mode_timer = if idx == BOSS_DOJO || already_seen { 0 } else { 52 }
     g.hitstop = 0
     g.shake_mag = 0
     g.flash_type = FLASH_NONE
@@ -107,6 +137,7 @@ pub fn reset_for_boss(mut g: Game, boss_idx: i32, keep_stats: bool) {
     g.feedback_timer = 0
     g.feedback_delta = 0
     g.combo_dmg = 0
+    g.assist_half_toggle = false
     g.projs.clear()
     g.vfx.clear()
     g.ghosts.clear()
@@ -115,7 +146,6 @@ pub fn reset_for_boss(mut g: Game, boss_idx: i32, keep_stats: bool) {
     let prev_mana = g.player.mana
     g.player = Player {}
     if keep_stats {
-        // Restore +3 HP between bosses in a boss rush (fair & rewarding)
         g.player.hp = clamp_i32(prev_hp + 3, 2, g.player.max_hp)
         g.player.mana = clamp_i32(prev_mana, 50, g.player.max_mana)
     } else {
@@ -323,6 +353,27 @@ priv fn hurt_player(mut g: Game, from_x: i32, guard_crushed: bool) {
         return
     }
 
+    // Non-stigmatizing Assist: Invincible or Half-Damage mode
+    if g.assist_dmg_mode == 2 {
+        g.player.invul = 28
+        emit_sfx(mut g, SFX_LATE_DEFLECT)
+        spawn_burst(mut g, VFX_WARD_SPARK, g.player.x, g.player.y - 14 * SCALE, 6, 36, 14)
+        return
+    }
+    if g.assist_dmg_mode == 1 {
+        if !g.assist_half_toggle {
+            g.assist_half_toggle = true
+            g.player.invul = 36
+            emit_sfx(mut g, SFX_LATE_DEFLECT)
+            spawn_burst(mut g, VFX_WARD_SPARK, g.player.x, g.player.y - 14 * SCALE, 6, 34, 14)
+            return
+        }
+        g.assist_half_toggle = false
+    }
+
+    // Mandatory v2 Gate 8: Clear all buffered inputs on hitstun to prevent delayed roll/slash bugs!
+    clear_player_buffers(mut g)
+
     if g.boss.kind == BOSS_DOJO {
         g.player.hp = clamp_i32(g.player.hp - 1, 1, g.player.max_hp)
     } else {
@@ -332,7 +383,6 @@ priv fn hurt_player(mut g: Game, from_x: i32, guard_crushed: bool) {
     g.parry_streak = 0
     g.player.combo_hits = 0
     g.combo_dmg = 0
-    g.player.charge_t = 0
     let push = if g.player.x < from_x { -1 } else { 1 }
     g.player.vx = push * 30
     g.player.vy = -22
@@ -358,6 +408,7 @@ priv fn hurt_player(mut g: Game, from_x: i32, guard_crushed: bool) {
 }
 
 priv fn step_player_gravity_move(mut g: Game, grav: i32, drag_num: i32, drag_den: i32) {
+    let was_ground = g.player.on_ground
     g.player.vx = g.player.vx * drag_num / drag_den
     if !g.player.on_ground { g.player.vy += grav }
     if g.player.vy > 110 { g.player.vy = 110 }
@@ -368,6 +419,10 @@ priv fn step_player_gravity_move(mut g: Game, grav: i32, drag_num: i32, drag_den
         g.player.vy = 0
         g.player.on_ground = true
         g.player.air_dash_used = false
+        if !was_ground {
+            spawn_vfx(mut g, VFX_DUST, g.player.x - 6 * SCALE, FLOOR_Y - 2 * SCALE, -16, -6, 12)
+            spawn_vfx(mut g, VFX_DUST, g.player.x + 6 * SCALE, FLOOR_Y - 2 * SCALE, 16, -6, 12)
+        }
     } else {
         g.player.on_ground = false
     }
@@ -557,15 +612,19 @@ priv fn step_player(mut g: Game, input: i32) {
         return
     }
 
-    // 3. Parry-cancel & Dash-cancel from idle/run/air/any attack! (Also allow Dash-cancel out of Parry Whiff!)
-    if (free_for_cancel || st == P_DASH) && g.player.parry_buf > 0 && g.player.parry_cd == 0 {
+    // 3. Parry-cancel & Dash-cancel (also allow early spell-startup -> emergency Parry with retroactive 25 Mana refund!)
+    let early_spell_cancel = (st == P_CAST_CRESCENT || st == P_BLINK_STRIKE || st == P_WARD_CAST) && g.player.state_t <= 3
+    if (free_for_cancel || st == P_DASH || early_spell_cancel) && g.player.parry_buf > 0 && g.player.parry_cd == 0 {
         g.player.parry_buf = 0
         g.player.charge_t = 0
+        if early_spell_cancel {
+            g.player.mana = clamp_i32(g.player.mana + 25, 0, g.player.max_mana)
+        }
         if g.boss.state != B_VANISH {
             if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
         }
-        let win = if g.player.parry_spam == 0 { 14 } else if g.player.parry_spam == 1 { 12 } else if g.player.parry_spam == 2 { 10 } else { 8 }
-        g.player.parry_window_cur = win
+        let base_win: i32 = if g.player.parry_spam == 0 { 14 } else if g.player.parry_spam == 1 { 12 } else if g.player.parry_spam == 2 { 10 } else { 8 }
+        g.player.parry_window_cur = clamp_i32(base_win * g.assist_parry_pct / 100, 8, 24)
         player_set_state(mut g, P_PARRY_ACTIVE)
         g.player.vx = g.player.vx / 2
         emit_sfx(mut g, SFX_SLASH)
@@ -581,6 +640,9 @@ priv fn step_player(mut g: Game, input: i32) {
         g.player.vy = 0
         emit_sfx(mut g, SFX_DASH)
         spawn_ghost(mut g, g.player.x, g.player.y, g.player.facing, 12, 0)
+        if g.player.on_ground {
+            spawn_vfx(mut g, VFX_DUST, g.player.x, FLOOR_Y - 2 * SCALE, -g.player.facing * 24, -8, 12)
+        }
     }
 
     let cur_st = g.player.state
@@ -1312,6 +1374,7 @@ pub fn write_snapshot(g: Game, mut out: [i32]) -> i32 {
     out[23] = g.feedback_delta
     out[24] = g.combo_dmg
     out[25] = g.player.combo_hits
+    out[26] = g.attempts
 
     // Player [32..54]
     out[32] = g.player.x

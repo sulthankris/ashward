@@ -1,11 +1,53 @@
-// Ashward Full-Screen 1080p Game Application Host
-// Native Blood WASM simulation + True Game Title Screen + ESC Pause Menu + Full Mouse/KB/Gamepad Keybind Remapping
+// Ashward Full-Screen 1080p Game Host (gamedev-unslop v2 Compliant)
+// - Glenn Fiedler Fixed-dt Accumulator (min(frameTime, 0.25)) + Double-Buffered Zero-Alloc Snapshots
+// - Suppressed browser contextmenu -> native Right-Click Parry
+// - Full Mouse/KB/Gamepad keybinds, 3-tier Shake/Flash, Clean Font, A/V Calibration, Celeste Assists
 
 import { AshwardAudio } from './audio.js';
-import { AshwardRenderer, BOSS_META, getDojoLessons } from './renderer.js';
-import { InputManager, ACTION_DEFS, PRESETS, formatCode } from './input.js';
+import { AshwardRenderer, getDojoLessons } from './renderer.js';
+import { InputManager, ACTION_DEFS, formatCode } from './input.js';
 
 const SNAP_LEN = 576;
+const FIXED_DT = 1 / 60;
+
+const CHALLENGER_LORE = {
+  '0': {
+    num: 'CHALLENGER I  —  CINDER FORGE',
+    name: 'Veyr, the Cinder Warden',
+    desc: 'A furnace-hearted knight swinging heavy two- and three-beat forge cadences. Clean deflects open instant Flash Counters, while crimson charges demand a Phase-Dash through his blade.',
+    focus: 'Rhythm Deflects, Flash Counter, Phase-Dash, and Down-Thrust Pogo over magma waves.',
+  },
+  '1': {
+    num: 'CHALLENGER II  —  ASTRAL OBSERVATORY',
+    name: 'Seraphina, the Astral Weaver',
+    desc: 'A levitating sorceress who bends distance with astral volleys, visible violet blink runes, and sky-to-floor crimson pillars.',
+    focus: 'Multi-orb Spell Reflection, reading Blink Runes, Sky Cleave, and Blink Strike gap-closing.',
+  },
+  '2': {
+    num: 'CHALLENGER III  —  STORM BASTION',
+    name: 'Kaldor, the Iron Juggernaut',
+    desc: 'A fortress colossus clad in regenerating Runic Armor that glances light slashes aside until shattered by heavy strikes or magic.',
+    focus: 'Armor Shattering (Charged Cleave / Finisher / Arts), Pogo mobility, and punishing stuck hammer drops.',
+  },
+  '3': {
+    num: 'CHALLENGER IV  —  ECLIPSE THRONE',
+    name: 'Malakor, the Eclipse Sovereign',
+    desc: 'The sovereign test uniting musical 4-beat sword cadences, twin void waves, crimson guillotine tremors, and Phase II aerial spears.',
+    focus: 'Full mastery synthesis — chain-parry, spell reflection, Dash + Pogo, and Phase II Aegis breaking.',
+  },
+  rush: {
+    num: 'GAUNTLET  —  ALL FOUR CHALLENGERS',
+    name: 'Boss Rush Gauntlet',
+    desc: 'Face Veyr, Seraphina, Kaldor, and Malakor in sequence. Defeating each challenger restores three Souls before the next arena opens.',
+    focus: 'Endurance, mastery rank (C–S), and zero-runback instant retries.',
+  },
+  dojo: {
+    num: 'SANCTUARY  —  GUIDED TRAINING',
+    name: 'Sanctuary Dojo',
+    desc: 'Seven focused combat drills and customizable Clockwork Automaton behaviors to practice every parry, pogo, dash-slash, and armor break.',
+    focus: 'Safe rhythm training with Hitbox overlay, 50% speed, and instant focus refills.',
+  },
+};
 
 class AshwardGame {
   constructor() {
@@ -19,25 +61,33 @@ class AshwardGame {
     this.handle = 0n;
     this.snapPtr = 0;
 
-    // App screen state: 'title' | 'playing' | 'paused'
-    // Submenu panel: 'none' | 'challengers' | 'controls' | 'settings' | 'dojo' | 'moves'
+    // Pre-allocated zero-GC snapshot buffers for Glenn Fiedler render interpolation!
+    this.prevSnap = new Int32Array(SNAP_LEN);
+    this.currSnap = new Int32Array(SNAP_LEN);
+    this.hasPrev = false;
+
     this.screen = 'title';
     this.submenu = 'none';
     this.currentBoss = 4;
     this.currentRush = 2;
-    this.slowMo = false;
     this.capturingSlot = null;
+
+    // Comfort, Calibration & Assist state
+    this.gameSpeedPct = 100;
+    this.parryScalePct = 100;
+    this.dmgMode = 0; // 0=Normal, 1=Half, 2=Off
+    this.avOffsetMs = 0;
 
     this.lastTime = 0;
     this.accum = 0;
     this.fps = 60;
     this.fpsFrames = 0;
     this.fpsTimer = 0;
-    this.lastSnap = null;
   }
 
+  get lastSnap() { return this.currSnap; }
+
   async init() {
-    // Suppress browser context menu & drag selection globally so RMB works as a true game button!
     window.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('dragstart', (e) => e.preventDefault());
 
@@ -58,7 +108,7 @@ class AshwardGame {
       this._syncOverlays();
 
       const bootEl = document.getElementById('boot-badge');
-      if (bootEl) bootEl.textContent = '1920×1080 HD-2D  ·  BLOOD WASM ENGINE';
+      if (bootEl) bootEl.textContent = '1920×1080 HD-2D   ·   BLOOD WASM';
 
       this.lastTime = performance.now();
       this.fpsTimer = this.lastTime;
@@ -73,13 +123,21 @@ class AshwardGame {
     }
   }
 
-  _readSnap(snapshotOnly = false, inputBits = 0) {
+  _stepIntoBuffers(snapshotOnly = false, inputBits = 0) {
+    if (!snapshotOnly && this.hasPrev) {
+      this.prevSnap.set(this.currSnap);
+    }
     if (snapshotOnly) {
       this.ex.game_snapshot(this.handle, this.snapPtr, SNAP_LEN);
     } else {
       this.ex.game_step(this.handle, inputBits, this.snapPtr, SNAP_LEN);
     }
-    return new Int32Array(this.mem.buffer, this.snapPtr, SNAP_LEN);
+    const view = new Int32Array(this.mem.buffer, this.snapPtr, SNAP_LEN);
+    this.currSnap.set(view);
+    if (snapshotOnly || !this.hasPrev) {
+      this.prevSnap.set(this.currSnap);
+      this.hasPrev = true;
+    }
   }
 
   startEncounter(bossIdx, rushMode) {
@@ -88,12 +146,15 @@ class AshwardGame {
     this.currentBoss = bossIdx;
     this.currentRush = rushMode;
     this.ex.game_reset(this.handle, bossIdx, rushMode);
+    this.ex.game_set_assist(this.handle, this.parryScalePct, this.dmgMode);
     this.input.clearAll();
+    this.hasPrev = false;
+    this.accum = 0;
     this.screen = 'playing';
     this.submenu = 'none';
     this._syncOverlays();
     this.audio.setTrack(bossIdx, 1);
-    this.lastSnap = this._readSnap(true);
+    this._stepIntoBuffers(true, 0);
   }
 
   returnToTitle() {
@@ -111,6 +172,8 @@ class AshwardGame {
     this.input.clearAll();
     this.screen = 'paused';
     this.submenu = sub;
+    if (sub === 'moves') this._renderMovesContent();
+    if (sub === 'dojo') this._syncDojoUi();
     this._syncOverlays();
   }
 
@@ -118,6 +181,7 @@ class AshwardGame {
     if (this.screen !== 'paused') return;
     this.audio.playUiClick(true);
     this.input.clearAll();
+    this.accum = 0;
     this.screen = 'playing';
     this.submenu = 'none';
     this._syncOverlays();
@@ -129,6 +193,7 @@ class AshwardGame {
     if (name === 'controls') this._renderKeybindRows();
     if (name === 'moves') this._renderMovesContent();
     if (name === 'dojo') this._syncDojoUi();
+    if (name === 'challengers' && this._updateChallengerPreview) this._updateChallengerPreview('0');
     this._syncOverlays();
   }
 
@@ -144,17 +209,14 @@ class AshwardGame {
     this.audio.unlock();
     this.audio.playUiClick(true);
     this.ex.game_dojo_cmd(this.handle, cmd, arg);
-    this.lastSnap = this._readSnap(true);
+    this._stepIntoBuffers(true, 0);
     this._syncDojoUi();
   }
 
   toggleFullscreen() {
     const root = document.getElementById('game-shell');
-    if (!document.fullscreenElement) {
-      root.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
-    }
+    if (!document.fullscreenElement) root.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
   }
 
   _bindGlobalEvents() {
@@ -164,7 +226,6 @@ class AshwardGame {
       if (blockKeys.has(e.code)) e.preventDefault();
       this.audio.unlock();
 
-      // If currently capturing a custom keybind, hand it straight to InputManager!
       if (this.input.captureCallback) {
         e.preventDefault();
         e.stopPropagation();
@@ -174,13 +235,9 @@ class AshwardGame {
 
       if (!e.repeat) {
         if (e.code === 'Escape') {
-          if (this.submenu !== 'none') {
-            this.closeSubmenu();
-          } else if (this.screen === 'playing') {
-            this.pauseGame('none');
-          } else if (this.screen === 'paused') {
-            this.resumeGame();
-          }
+          if (this.submenu !== 'none') this.closeSubmenu();
+          else if (this.screen === 'playing') this.pauseGame('none');
+          else if (this.screen === 'paused') this.resumeGame();
           return;
         }
         if (e.code === 'Tab' && (this.screen === 'playing' || this.screen === 'paused')) {
@@ -190,36 +247,21 @@ class AshwardGame {
           return;
         }
         if (this.screen === 'playing') {
-          if (e.code === 'KeyR') {
-            this.startEncounter(this.currentBoss, this.currentRush);
-            return;
-          }
-          if (e.code === 'KeyH') {
-            this.renderer.showHitboxes = !this.renderer.showHitboxes;
-            this._syncSettingsUi();
-            return;
-          }
+          if (e.code === 'KeyR') { this.startEncounter(this.currentBoss, this.currentRush); return; }
+          if (e.code === 'KeyH') { this.renderer.showHitboxes = !this.renderer.showHitboxes; this._syncSettingsUi(); return; }
           if (e.code === 'KeyT') {
-            this.slowMo = !this.slowMo;
+            this.gameSpeedPct = this.gameSpeedPct === 100 ? 50 : 100;
             this._syncSettingsUi();
             return;
           }
-          if (e.code === 'KeyM') {
-            this.audio.setMuted(!this.audio.muted);
-            this._syncSettingsUi();
-            return;
-          }
+          if (e.code === 'KeyM') { this.audio.setMuted(!this.audio.muted); this._syncSettingsUi(); return; }
         }
       }
-
       this.input.handleKeyDown(e.code);
     });
 
-    window.addEventListener('keyup', (e) => {
-      this.input.handleKeyUp(e.code);
-    });
+    window.addEventListener('keyup', (e) => this.input.handleKeyUp(e.code));
 
-    // Mouse buttons! LMB (0), MMB (1), RMB (2), Side buttons (3, 4) all work as game buttons!
     window.addEventListener('mousedown', (e) => {
       if (e.button === 1 || e.button === 2) e.preventDefault();
       this.audio.unlock();
@@ -229,22 +271,14 @@ class AshwardGame {
         this.input.handleMouseDown(e.button, false);
         return;
       }
-      if (this.screen === 'playing') {
-        this.input.handleMouseDown(e.button, true);
-      }
+      if (this.screen === 'playing') this.input.handleMouseDown(e.button, true);
     });
 
-    window.addEventListener('mouseup', (e) => {
-      this.input.handleMouseUp(e.button);
-    });
-
-    window.addEventListener('blur', () => {
-      this.input.clearAll();
-    });
+    window.addEventListener('mouseup', (e) => this.input.handleMouseUp(e.button));
+    window.addEventListener('blur', () => this.input.clearAll());
   }
 
   _buildDynamicUi() {
-    // Title Menu Actions
     document.getElementById('t-dojo')?.addEventListener('click', () => this.startEncounter(4, 2));
     document.getElementById('t-rush')?.addEventListener('click', () => this.startEncounter(0, 1));
     document.getElementById('t-challengers')?.addEventListener('click', () => this.openSubmenu('challengers'));
@@ -252,7 +286,6 @@ class AshwardGame {
     document.getElementById('t-settings')?.addEventListener('click', () => this.openSubmenu('settings'));
     document.getElementById('t-fullscreen')?.addEventListener('click', () => this.toggleFullscreen());
 
-    // Pause Menu Actions
     document.getElementById('p-resume')?.addEventListener('click', () => this.resumeGame());
     document.getElementById('p-restart')?.addEventListener('click', () => this.startEncounter(this.currentBoss, this.currentRush));
     document.getElementById('p-dojo')?.addEventListener('click', () => this.openSubmenu('dojo'));
@@ -262,20 +295,27 @@ class AshwardGame {
     document.getElementById('p-settings')?.addEventListener('click', () => this.openSubmenu('settings'));
     document.getElementById('p-title')?.addEventListener('click', () => this.returnToTitle());
 
-    // Back buttons on all submenus
-    document.querySelectorAll('[data-back]').forEach((btn) => {
-      btn.addEventListener('click', () => this.closeSubmenu());
-    });
+    document.querySelectorAll('[data-back]').forEach((btn) => btn.addEventListener('click', () => this.closeSubmenu()));
 
-    // Challenger Select cards
+    // Challenger Ledger interactive preview + launch
+    const updatePreview = (key) => {
+      const d = CHALLENGER_LORE[key];
+      if (!d) return;
+      document.getElementById('cd-num').textContent = d.num;
+      document.getElementById('cd-name').textContent = d.name;
+      document.getElementById('cd-desc').textContent = d.desc;
+      document.getElementById('cd-focus').innerHTML = `<b>Mastery Focus:</b> ${d.focus}`;
+    };
+    this._updateChallengerPreview = updatePreview;
     document.querySelectorAll('[data-encounter]').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => updatePreview(btn.dataset.preview));
+      btn.addEventListener('focus', () => updatePreview(btn.dataset.preview));
       btn.addEventListener('click', () => {
         const [b, r] = btn.dataset.encounter.split(',').map(Number);
         this.startEncounter(b, r);
       });
     });
 
-    // Keybind Presets
     document.querySelectorAll('[data-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.audio.playUiClick(true);
@@ -284,70 +324,70 @@ class AshwardGame {
       });
     });
 
-    // Dojo Submenu Controls
     const lessonList = document.getElementById('dojo-lessons-grid');
     if (lessonList) {
-      const k = this.input.getPrimaryLabels();
-      getDojoLessons(k).forEach((l, idx) => {
+      getDojoLessons(this.input.getPrimaryLabels()).forEach((l, idx) => {
         const btn = document.createElement('button');
-        btn.className = 'g-btn sm';
+        btn.className = 'ink-btn';
+        btn.style.textAlign = 'left';
         btn.textContent = l.title;
         btn.dataset.drill = String(idx);
-        btn.addEventListener('click', () => {
-          this.dojoCmd(1, idx);
-          this.resumeGame();
-        });
+        btn.addEventListener('click', () => { this.dojoCmd(1, idx); this.resumeGame(); });
         lessonList.appendChild(btn);
       });
     }
-
     document.querySelectorAll('[data-dummy]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.dojoCmd(2, Number(btn.dataset.dummy));
-        this.resumeGame();
-      });
+      btn.style.textAlign = 'left';
+      btn.addEventListener('click', () => { this.dojoCmd(2, Number(btn.dataset.dummy)); this.resumeGame(); });
     });
-    document.getElementById('dojo-refill')?.addEventListener('click', () => {
-      this.dojoCmd(3, 0);
-      this.resumeGame();
-    });
+    document.getElementById('dojo-refill')?.addEventListener('click', () => { this.dojoCmd(3, 0); this.resumeGame(); });
 
-    // Settings Sliders & Toggles
-    const bindSlider = (id, valId, fn) => {
+    // Sliders: Master, SFX, Music, A/V Calibration, Game Speed, Parry Window
+    const bindSlider = (id, valId, fmt, fn) => {
       const el = document.getElementById(id);
       const out = document.getElementById(valId);
       if (!el) return;
       el.addEventListener('input', () => {
         const v = Number(el.value);
-        if (out) out.textContent = `${v}%`;
-        fn(v / 100);
+        if (out) out.textContent = fmt(v);
+        fn(v);
       });
     };
-    bindSlider('set-master', 'val-master', (v) => this.audio.setMasterVol(v));
-    bindSlider('set-sfx', 'val-sfx', (v) => this.audio.setSfxVol(v));
-    bindSlider('set-music', 'val-music', (v) => this.audio.setMusicVol(v));
-    bindSlider('set-shake', 'val-shake', (v) => { this.renderer.shakeScale = v; });
+    bindSlider('set-master', 'val-master', (v) => `${v}%`, (v) => this.audio.setMasterVol(v / 100));
+    bindSlider('set-sfx', 'val-sfx', (v) => `${v}%`, (v) => this.audio.setSfxVol(v / 100));
+    bindSlider('set-music', 'val-music', (v) => `${v}%`, (v) => this.audio.setMusicVol(v / 100));
+    bindSlider('set-av', 'val-av', (v) => `${v > 0 ? '+' : ''}${v} ms`, (v) => { this.avOffsetMs = v; });
+    bindSlider('set-speed', 'val-speed', (v) => `${v}%`, (v) => { this.gameSpeedPct = v; });
+    bindSlider('set-parry', 'val-parry', (v) => `${v}%`, (v) => {
+      this.parryScalePct = v;
+      if (this.ex) this.ex.game_set_assist(this.handle, this.parryScalePct, this.dmgMode);
+    });
 
-    document.getElementById('tog-mute')?.addEventListener('click', () => {
-      this.audio.setMuted(!this.audio.muted);
+    document.getElementById('btn-test-av')?.addEventListener('click', () => this.audio.playCalibrationChime());
+    document.getElementById('tog-mute')?.addEventListener('click', () => { this.audio.setMuted(!this.audio.muted); this._syncSettingsUi(); });
+    document.getElementById('tog-bgm')?.addEventListener('click', () => { this.audio.setMusicMuted(!this.audio.musicMuted); this._syncSettingsUi(); });
+
+    // 3-tier Comfort Toggles: Full / Reduced / None
+    document.getElementById('tog-shake')?.addEventListener('click', () => {
+      this.renderer.shakeTier = (this.renderer.shakeTier + 2) % 3; // Full -> Reduced -> None
       this._syncSettingsUi();
     });
-    document.getElementById('tog-bgm')?.addEventListener('click', () => {
-      this.audio.setMusicMuted(!this.audio.musicMuted);
+    document.getElementById('tog-flash')?.addEventListener('click', () => {
+      this.renderer.flashTier = (this.renderer.flashTier + 2) % 3;
       this._syncSettingsUi();
     });
-    document.getElementById('tog-hitbox')?.addEventListener('click', () => {
-      this.renderer.showHitboxes = !this.renderer.showHitboxes;
+    document.getElementById('tog-font')?.addEventListener('click', () => {
+      this.renderer.cleanFont = !this.renderer.cleanFont;
+      document.body.classList.toggle('clean-font', this.renderer.cleanFont);
       this._syncSettingsUi();
     });
-    document.getElementById('tog-slowmo')?.addEventListener('click', () => {
-      this.slowMo = !this.slowMo;
+    document.getElementById('tog-dmg')?.addEventListener('click', () => {
+      this.dmgMode = (this.dmgMode + 1) % 3;
+      if (this.ex) this.ex.game_set_assist(this.handle, this.parryScalePct, this.dmgMode);
       this._syncSettingsUi();
     });
-    document.getElementById('tog-fps')?.addEventListener('click', () => {
-      this.renderer.showFps = !this.renderer.showFps;
-      this._syncSettingsUi();
-    });
+    document.getElementById('tog-hitbox')?.addEventListener('click', () => { this.renderer.showHitboxes = !this.renderer.showHitboxes; this._syncSettingsUi(); });
+    document.getElementById('tog-fps')?.addEventListener('click', () => { this.renderer.showFps = !this.renderer.showFps; this._syncSettingsUi(); });
     document.getElementById('tog-full')?.addEventListener('click', () => this.toggleFullscreen());
 
     this._renderKeybindRows();
@@ -363,7 +403,6 @@ class AshwardGame {
       const pair = this.input.binds[def.id] || [null, null];
       const row = document.createElement('div');
       row.className = 'kb-row';
-
       const name = document.createElement('span');
       name.className = 'kb-label';
       name.textContent = def.label;
@@ -404,28 +443,29 @@ class AshwardGame {
     if (!el) return;
     const k = this.input.getPrimaryLabels();
     el.innerHTML = `
-      <div class="moves-grid">
-        <div class="m-card">
-          <h3>BLADE ARTS &amp; COMBOS</h3>
-          <ul>
-            <li><b>[${k.slash}] × 4 (4-Hit Combo):</b> Ends in a golden Runic Finisher that breaks armor &amp; fires a shock arc.</li>
-            <li><b>Hold [${k.slash}] (0.3s) &amp; Release:</b> <b>Charged Rune Cleave</b> — huge posture + shatters Runic Armor.</li>
-            <li><b>[${k.up}] + [${k.slash}] (Sky Cleave):</b> High vertical slash to punish floating/aerial bosses.</li>
-            <li><b>Air [${k.down}] + [${k.slash}] (Down-Thrust Pogo):</b> Bounce high off shockwaves or bosses; resets Air Dash!</li>
-            <li><b>[${k.dash}] → [${k.slash}] (Dash-Slash):</b> Cancel Phase-Dash straight into a lunging slash.</li>
-            <li><b>[${k.parry}] → [${k.slash}] (Flash Counter):</b> Tap Slash right after a Perfect Parry for a blazing counter-thrust!</li>
+      <div class="two-col">
+        <div class="plain-list">
+          <div class="sec-cap">Blade Arts &amp; Combos</div>
+          <ul class="moves-ul">
+            <li><b>[${k.slash}] × 4 — Runic Finisher:</b> 4-hit string ending in a golden shock-cleave that shatters Runic Armor.</li>
+            <li><b>Hold [${k.slash}] (0.3s) — Charged Cleave:</b> Massive posture strike that breaks Kaldor's Bulwark and Malakor's Aegis.</li>
+            <li><b>[${k.up}] + [${k.slash}] — Sky Cleave:</b> High vertical arc for hovering and airborne foes.</li>
+            <li><b>Air [${k.down}] + [${k.slash}] — Down-Thrust Pogo:</b> Bounce off floor shockwaves or bosses; restores Air Dash!</li>
+            <li><b>[${k.dash}] → [${k.slash}] — Phantom Lunge:</b> Cancel Phase-Dash straight into a lunging slash.</li>
+            <li><b>[${k.parry}] → [${k.slash}] — Flash Counter:</b> Strike immediately after a Perfect Deflect for a blazing counter-thrust.</li>
           </ul>
         </div>
-        <div class="m-card">
-          <h3>PARRY &amp; RUNIC MAGIC</h3>
-          <ul>
-            <li><b>[${k.parry}] (Parry — 14f Perfect + 6f Late Deflect):</b> Cancels attacks! Perfect parries reset cooldown &amp; reflect projectiles. Late deflects still protect your Soul!</li>
-            <li><b>[${k.dash}] (Phase-Dash):</b> Invulnerable dash through <b>CRIMSON (!)</b> attacks.</li>
-            <li><b>[${k.art}] (Arcane Crescent — 25 Mana):</b> Piercing wave that shatters Runic Armor.</li>
-            <li><b>[${k.up}] + [${k.art}] (Blink Strike — 25 Mana):</b> Teleport behind/above the boss with i-frames + strike.</li>
-            <li><b>[${k.down}] + [${k.art}] (Aegis Ward — 25 Mana):</b> Runic hex barrier absorbing 1 hit (even Crimson!).</li>
-            <li><b>[${k.ult}] (Astral Judgement — 75 Mana):</b> Invulnerable 3-hit constellation ultimate!</li>
-            <li><b>Staggered Boss + [${k.art}]/[${k.slash}]:</b> <b>Runic Riposte</b> — 70 DMG + heals +1 Soul!</li>
+        <div class="v-rule"></div>
+        <div class="plain-list">
+          <div class="sec-cap">Deflect &amp; Runic Magic (Melee-Charged)</div>
+          <ul class="moves-ul">
+            <li><b>[${k.parry}] — Deflect:</b> Cancels attack and early spell startup (refunding Mana!). Perfect deflects reset cooldown and reflect glowing projectiles; slightly late deflects still protect your Soul.</li>
+            <li><b>[${k.dash}] — Phase-Dash:</b> Invulnerable dash through <b>Crimson (!)</b> attacks.</li>
+            <li><b>[${k.art}] — Arcane Crescent (1 Focus):</b> Piercing wave that shatters Runic Armor.</li>
+            <li><b>[${k.up}] + [${k.art}] — Blink Strike (1 Focus):</b> Teleport behind or above the boss with i-frames.</li>
+            <li><b>[${k.down}] + [${k.art}] — Aegis Ward (1 Focus):</b> Orbiting hex seal absorbing 1 incoming hit, even Crimson.</li>
+            <li><b>[${k.ult}] — Astral Judgement (3 Focus):</b> Invulnerable 3-strike constellation ultimate.</li>
+            <li><b>Staggered Boss + [${k.art}]/[${k.slash}] — Runic Riposte:</b> Detonate the crimson chest seal for 70 damage and +1 Soul.</li>
           </ul>
         </div>
       </div>
@@ -433,9 +473,8 @@ class AshwardGame {
   }
 
   _syncDojoUi() {
-    if (!this.lastSnap) return;
-    const step = this.lastSnap[16];
-    const beh = this.lastSnap[20];
+    const step = this.currSnap[16];
+    const beh = this.currSnap[20];
     document.querySelectorAll('[data-drill]').forEach((b) => {
       b.classList.toggle('active', beh === 0 && Number(b.dataset.drill) === step);
     });
@@ -445,17 +484,27 @@ class AshwardGame {
   }
 
   _syncSettingsUi() {
-    const setText = (id, label, on) => {
+    const tiers = ['None', 'Reduced', 'Full'];
+    const dmgLabels = ['Normal', 'Half (Guarded)', 'Off (Invincible)'];
+    const set = (id, text, active) => {
       const el = document.getElementById(id);
       if (!el) return;
-      el.textContent = `${label}: ${on ? 'ON' : 'OFF'}`;
-      el.classList.toggle('active', on);
+      el.textContent = text;
+      el.classList.toggle('active', !!active);
     };
-    setText('tog-mute', 'ALL AUDIO', !this.audio.muted);
-    setText('tog-bgm', 'MUSIC', !this.audio.musicMuted);
-    setText('tog-hitbox', 'HITBOXES [H]', this.renderer.showHitboxes);
-    setText('tog-slowmo', 'SLOW-MO 50% [T]', this.slowMo);
-    setText('tog-fps', 'FPS COUNTER', this.renderer.showFps);
+    set('tog-mute', this.audio.muted ? 'Audio: Off' : 'Audio: On', !this.audio.muted);
+    set('tog-bgm', this.audio.musicMuted ? 'Music: Off' : 'Music: On', !this.audio.musicMuted);
+    set('tog-shake', tiers[this.renderer.shakeTier], this.renderer.shakeTier > 0);
+    set('tog-flash', tiers[this.renderer.flashTier], this.renderer.flashTier > 0);
+    set('tog-font', this.renderer.cleanFont ? 'On (Clean Sans)' : 'Off (Serif)', this.renderer.cleanFont);
+    set('tog-dmg', dmgLabels[this.dmgMode], this.dmgMode > 0);
+    set('tog-hitbox', this.renderer.showHitboxes ? 'On' : 'Off', this.renderer.showHitboxes);
+    set('tog-fps', this.renderer.showFps ? 'On' : 'Off', this.renderer.showFps);
+
+    const spEl = document.getElementById('set-speed');
+    const spVal = document.getElementById('val-speed');
+    if (spEl) spEl.value = String(this.gameSpeedPct);
+    if (spVal) spVal.textContent = `${this.gameSpeedPct}%`;
   }
 
   _syncOverlays() {
@@ -470,18 +519,17 @@ class AshwardGame {
     pauseMain.style.display = (this.screen === 'paused' && !hasSub) ? 'flex' : 'none';
     if (pDojoBtn) pDojoBtn.style.display = this.currentBoss === 4 ? 'flex' : 'none';
 
-    const panels = ['challengers', 'controls', 'settings', 'dojo', 'moves'];
-    for (const p of panels) {
+    for (const p of ['challengers', 'controls', 'settings', 'dojo', 'moves']) {
       const el = document.getElementById(`sub-${p}`);
       if (el) el.style.display = this.submenu === p ? 'flex' : 'none';
     }
   }
 
   _loop(now) {
-    const dt = Math.min(50, now - this.lastTime);
+    // Glenn Fiedler Fixed-dt Accumulator with spiral-of-death clamp (0.25s) & render interpolation!
+    const frameTime = Math.min((now - this.lastTime) / 1000, 0.25);
     this.lastTime = now;
 
-    // FPS counter
     this.fpsFrames++;
     if (now - this.fpsTimer >= 500) {
       this.fps = Math.round((this.fpsFrames * 1000) / (now - this.fpsTimer));
@@ -492,34 +540,44 @@ class AshwardGame {
     const keyLabels = this.input.getPrimaryLabels();
 
     if (this.screen === 'title') {
-      this.renderer.renderTitleScene(dt);
+      this.renderer.renderTitleScene();
     } else if (this.screen === 'playing') {
-      const stepMs = this.slowMo ? (1000 / 30) : (1000 / 60);
-      this.accum += dt;
-      let snap = null;
+      const scaledDt = FIXED_DT / (this.gameSpeedPct / 100);
+      this.accum += frameTime;
       let steps = 0;
-      while (this.accum >= stepMs && steps < 3) {
+      while (this.accum >= scaledDt && steps < 4) {
         const inp = this.input.pollBits();
-        snap = this._readSnap(false, inp);
-        const sfxMask = snap[13];
-        const parryPitch = snap[14];
-        const comboStep = snap[45];
-        if (sfxMask) this.audio.playMask(sfxMask, parryPitch, comboStep);
-        const bIdx = snap[1];
-        const bPhase = snap[69];
+        this._stepIntoBuffers(false, inp);
+        const sfxMask = this.currSnap[13];
+        const parryPitch = this.currSnap[14];
+        const comboStep = this.currSnap[45];
+        if (sfxMask) {
+          if (this.avOffsetMs > 0) {
+            setTimeout(() => this.audio.playMask(sfxMask, parryPitch, comboStep), this.avOffsetMs);
+          } else {
+            this.audio.playMask(sfxMask, parryPitch, comboStep);
+          }
+        }
+        const bIdx = this.currSnap[1];
+        const bPhase = this.currSnap[69];
         if (this.audio.ctx && (bIdx !== this.audio.currentTrack || bPhase !== this.audio.currentPhase)) {
           this.audio.setTrack(bIdx, bPhase);
         }
-        this.accum -= stepMs;
+        this.accum -= scaledDt;
         steps++;
       }
-      if (snap) {
-        this.lastSnap = snap;
-        this.renderer.render(snap, { slowMo: this.slowMo, fps: this.fps, keyLabels });
-      }
-    } else if (this.screen === 'paused' && this.lastSnap) {
-      // Keep frozen frame rendered cleanly behind blurred ESC menu
-      this.renderer.render(this.lastSnap, { slowMo: this.slowMo, fps: this.fps, keyLabels });
+      const alpha = Math.max(0, Math.min(1, this.accum / scaledDt));
+      this.renderer.render(this.currSnap, this.prevSnap, alpha, {
+        slowMo: this.gameSpeedPct < 100,
+        fps: this.fps,
+        keyLabels,
+      });
+    } else if (this.screen === 'paused') {
+      this.renderer.render(this.currSnap, this.currSnap, 1, {
+        slowMo: this.gameSpeedPct < 100,
+        fps: this.fps,
+        keyLabels,
+      });
     }
 
     requestAnimationFrame((t) => this._loop(t));

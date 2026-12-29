@@ -26,6 +26,14 @@ pub fn game_dojo_cmd(handle: u64, cmd: i32, arg: i32) -> i32 {
     1
 }
 
+@export("game_set_assist")
+pub fn game_set_assist(handle: u64, parry_pct: i32, dmg_mode: i32) -> i32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    set_assist(mut g, parry_pct, dmg_mode)
+    let _ = std.hot.try_box_put<Game>(handle, move g)
+    1
+}
+
 @export("game_step")
 pub fn game_step(handle: u64, input: i32, mut out: [i32]) -> i32 {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }

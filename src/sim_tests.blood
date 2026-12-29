@@ -234,6 +234,51 @@ test "4-hit ground combo chains cleanly into slash 4 finisher and completes dojo
     assert g.tut_step == 1
 }
 
+test "hitstun clears buffered dash and slash inputs to prevent delayed roll bug" {
+    let g = new_game(BOSS_VEYR, 0)
+    g.mode = MODE_PLAYING
+    g.player.x = 120 * SCALE
+    g.player.y = FLOOR_Y
+    g.player.state = P_SLASH1
+    g.player.state_t = 3
+    g.player.dash_cd = 10
+    g.player.dash_buf = 8
+    g.player.slash_buf = 8
+    g.boss.x = 148 * SCALE
+    g.boss.y = FLOOR_Y
+    g.boss.facing = -1
+    g.boss.attack_id = 2
+    g.boss.state = B_ATTACK_CRIMSON
+    g.boss.state_dur = 17
+    g.boss.hit_done = false
+
+    step_game(mut g, 0)
+    assert g.player.state == P_HURT
+    assert g.player.dash_buf == 0
+    assert g.player.slash_buf == 0
+}
+
+test "early spell startup cancels cleanly into parry and refunds 25 mana" {
+    let g = new_game(BOSS_VEYR, 0)
+    g.mode = MODE_PLAYING
+    g.player.mana = 50
+    step_game(mut g, IN_ART)
+    assert g.player.state == P_CAST_CRESCENT
+    assert g.player.mana == 25
+
+    // Cancel on frame 2 of spell startup into Parry -> refunds 25 mana!
+    step_game(mut g, IN_PARRY)
+    assert g.player.state == P_PARRY_ACTIVE
+    assert g.player.mana == 50
+}
+
+test "retrying a seen boss auto-skips intro and increments attempts" {
+    let g = new_game(BOSS_VEYR, 0)
+    assert g.mode == MODE_INTRO && g.attempts == 1
+    reset_for_boss(mut g, BOSS_VEYR, false)
+    assert g.mode == MODE_PLAYING && g.mode_timer == 0 && g.attempts == 2
+}
+
 test "fuzz simulation maintains all invariants across all 4 bosses and dojo" (seed: u64, mut random: std.Tape) {
     let boss_id = random.pick(5).to_i32()
     let g = new_game(boss_id, 1)

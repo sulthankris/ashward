@@ -107,6 +107,7 @@ pub const VFX_ARMOR_SHARD: i32 = 8
 pub const VFX_WARD_SPARK: i32 = 9
 pub const VFX_ULT_STAR: i32 = 10
 pub const VFX_POGO_RING: i32 = 11
+pub const VFX_DUST: i32 = 12
 
 // Floating combat text kinds
 pub const DMG_NORMAL: i32 = 0
@@ -335,6 +336,11 @@ pub struct Game {
     pub feedback_timer: i32 = 0
     pub feedback_delta: i32 = 0
     pub combo_dmg: i32 = 0
+    pub seen_intro_mask: i32 = 0
+    pub attempts: i32 = 1
+    pub assist_parry_pct: i32 = 100
+    pub assist_dmg_mode: i32 = 0
+    pub assist_half_toggle: bool = false
     pub player: Player = Player {}
     pub boss: Boss = Boss {}
     pub projs: Vec<Projectile> = []

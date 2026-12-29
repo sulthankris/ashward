@@ -4,30 +4,31 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>ASHWARD</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2307080f'/%3E%3Cpath d='M16 3 L21 16 L16 29 L11 16 Z' fill='%23fbbf24' stroke='%2338bdf8' stroke-width='1.6'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2307080f'/%3E%3Cpath d='M16 3 L21 16 L16 29 L11 16 Z' fill='%23e8be5a' stroke='%2378d5f5' stroke-width='1.5'/%3E%3C/svg%3E" />
   <style>
     :root {
-      --gold: #fbbf24;
-      --gold-hi: #fef08a;
-      --cyan: #38bdf8;
-      --crimson: #ef4444;
-      --emerald: #34d399;
-      --violet: #c084fc;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --panel: rgba(9, 11, 20, 0.9);
-      --border: rgba(251, 191, 36, 0.28);
+      --ivory: #ebe6dc;
+      --ash: #8f8a82;
+      --gold: #e8be5a;
+      --gold-hi: #fae29c;
+      --hairline: rgba(235, 230, 220, 0.13);
+      --gold-line: rgba(232, 190, 90, 0.45);
+      --font-display: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+      --font-body: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    body.clean-font {
+      --font-display: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%;
       height: 100%;
       background: #000;
-      color: var(--text);
+      color: var(--ivory);
       overflow: hidden;
       user-select: none;
       -webkit-user-select: none;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-family: var(--font-body);
     }
     #game-shell {
       width: 100vw;
@@ -36,15 +37,13 @@
       align-items: center;
       justify-content: center;
       background: #000;
-      position: relative;
     }
     #viewport {
       position: relative;
       width: min(100vw, calc(100vh * 16 / 9));
       height: min(100vh, calc(100vw * 9 / 16));
-      background: #04050a;
+      background: #05060b;
       overflow: hidden;
-      box-shadow: 0 0 80px rgba(0, 0, 0, 0.95);
     }
     #game-canvas {
       width: 100%;
@@ -54,7 +53,7 @@
       cursor: crosshair;
     }
 
-    /* -------- IN-GAME TITLE SCREEN OVERLAY -------- */
+    /* -------- SHARED FRAMELESS OVERLAYS & FILIGREE -------- */
     .overlay {
       position: absolute;
       inset: 0;
@@ -63,272 +62,362 @@
     }
     .overlay.open { display: flex; }
 
+    .filigree {
+      display: block;
+      width: 100%;
+      height: 12px;
+      flex-shrink: 0;
+    }
+
+    /* Bare typographic game menu links — ZERO rectangular borders, ZERO colored left-stripes! */
+    .nav-link {
+      position: relative;
+      background: transparent;
+      border: none;
+      color: rgba(235, 230, 220, 0.78);
+      font-family: var(--font-display);
+      font-size: clamp(15px, 1.55vw, 23px);
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      padding: clamp(6px, 0.9vh, 11px) 18px clamp(6px, 0.9vh, 11px) 26px;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 24px;
+      transition: color 0.15s ease, transform 0.15s ease, background 0.15s ease;
+    }
+    .nav-link::before {
+      content: '◆';
+      position: absolute;
+      left: 4px;
+      top: 50%;
+      transform: translateY(-50%) scale(0.4);
+      font-size: 0.55em;
+      color: var(--gold);
+      opacity: 0;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+    .nav-link:hover, .nav-link:focus-visible, .nav-link.active {
+      outline: none;
+      color: var(--gold-hi);
+      transform: translateX(6px);
+      background: linear-gradient(90deg, rgba(232, 190, 90, 0.13) 0%, rgba(232, 190, 90, 0) 88%);
+    }
+    .nav-link:hover::before, .nav-link:focus-visible::before, .nav-link.active::before {
+      opacity: 1;
+      transform: translateY(-50%) scale(1);
+    }
+    .nav-link .hint {
+      font-family: var(--font-body);
+      font-size: clamp(10px, 0.85vw, 12.5px);
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      color: var(--ash);
+      white-space: nowrap;
+      text-transform: uppercase;
+    }
+    .nav-link:hover .hint { color: rgba(250, 226, 156, 0.72); }
+
+    /* Quiet inline action links for sub-panels */
+    .ink-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid var(--hairline);
+      color: rgba(235, 230, 220, 0.82);
+      font-family: var(--font-body);
+      font-size: clamp(11px, 0.95vw, 13.5px);
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      padding: 5px 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 0.12s, border-color 0.12s, background 0.12s;
+    }
+    .ink-btn:hover {
+      color: var(--gold-hi);
+      border-bottom-color: var(--gold);
+      background: rgba(232, 190, 90, 0.08);
+    }
+    .ink-btn.active {
+      color: var(--gold-hi);
+      border-bottom-color: var(--gold);
+    }
+
+    /* -------- FRAMELESS TITLE SCREEN -------- */
     #screen-title {
       flex-direction: column;
       justify-content: center;
-      padding: 6% 7%;
+      padding: 5% 8%;
+    }
+    .title-wrap {
+      width: clamp(290px, 34vw, 460px);
     }
     .title-logo {
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: clamp(36px, 5.8vw, 84px);
-      font-weight: 900;
+      font-family: var(--font-display);
+      font-size: clamp(42px, 6.2vw, 90px);
+      font-weight: 700;
       letter-spacing: 0.24em;
-      color: var(--gold);
-      text-shadow: 0 6px 36px rgba(251, 191, 36, 0.35), 0 4px 12px #000;
+      color: var(--ivory);
+      text-shadow: 0 8px 40px rgba(0, 0, 0, 0.9), 0 0 28px rgba(232, 190, 90, 0.22);
       line-height: 1;
     }
     .title-sub {
-      margin-top: 10px;
-      font-size: clamp(11px, 1.25vw, 17px);
-      letter-spacing: 0.3em;
-      color: var(--cyan);
-      font-weight: 700;
+      margin-top: 8px;
+      font-size: clamp(10px, 1vw, 14px);
+      letter-spacing: 0.34em;
+      color: var(--gold);
+      font-weight: 600;
       text-transform: uppercase;
     }
     .title-menu {
-      margin-top: 4.5%;
+      margin-top: 22px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      width: clamp(250px, 28vw, 390px);
-    }
-    .menu-item {
-      text-align: left;
-      background: linear-gradient(90deg, rgba(16, 20, 36, 0.88), rgba(16, 20, 36, 0.35));
-      border: 1px solid rgba(148, 163, 184, 0.22);
-      border-left: 3px solid transparent;
-      color: var(--text);
-      padding: clamp(9px, 1.2vh, 14px) 18px;
-      font-size: clamp(12px, 1.25vw, 17px);
-      font-weight: 800;
-      letter-spacing: 0.12em;
-      cursor: pointer;
-      transition: all 0.14s ease;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .menu-item span.sub {
-      font-size: 0.72em;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      color: var(--muted);
-      white-space: nowrap;
-      margin-left: 10px;
-    }
-    .menu-item:hover {
-      background: linear-gradient(90deg, rgba(251, 191, 36, 0.2), rgba(16, 20, 36, 0.55));
-      border-color: rgba(251, 191, 36, 0.55);
-      border-left-color: var(--gold);
-      color: var(--gold-hi);
-      transform: translateX(6px);
-    }
-    .menu-item.primary {
-      border-left-color: var(--emerald);
-    }
-    .menu-item.crimson {
-      border-left-color: var(--crimson);
+      gap: 2px;
     }
     .title-footer {
       position: absolute;
-      bottom: 4%;
-      left: 7%;
-      font-size: clamp(10px, 0.95vw, 13px);
-      letter-spacing: 0.12em;
-      color: rgba(148, 163, 184, 0.75);
+      bottom: 4.5%;
+      left: 8%;
+      font-size: clamp(10px, 0.85vw, 12px);
+      letter-spacing: 0.16em;
+      color: rgba(143, 138, 130, 0.72);
     }
 
-    /* -------- IN-GAME ESC PAUSE & SUBMENU SYSTEM -------- */
+    /* -------- FRAMELESS ESC PAUSE & SUB-SCREENS -------- */
     #screen-pause {
       align-items: center;
       justify-content: center;
-      background: rgba(5, 7, 14, 0.74);
-      backdrop-filter: blur(8px);
-      padding: 3%;
+      background: radial-gradient(circle at 50% 48%, rgba(8, 9, 16, 0.84) 0%, rgba(4, 5, 10, 0.93) 100%);
+      backdrop-filter: blur(7px);
+      padding: 4% 6%;
     }
-    .pause-box {
+    .pause-column {
       display: flex;
       flex-direction: column;
-      align-items: stretch;
-      width: clamp(300px, 34vw, 440px);
-      background: var(--panel);
-      border: 1px solid var(--border);
-      padding: 24px 26px;
-      gap: 9px;
-      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.85);
+      width: clamp(300px, 32vw, 420px);
+      gap: 4px;
     }
-    .pause-title {
-      font-family: Georgia, serif;
-      font-size: clamp(20px, 2.2vw, 30px);
-      letter-spacing: 0.2em;
-      color: var(--gold);
+    .pause-heading {
+      font-family: var(--font-display);
+      font-size: clamp(24px, 2.8vw, 40px);
+      font-weight: 700;
+      letter-spacing: 0.26em;
+      color: var(--ivory);
       text-align: center;
-      padding-bottom: 12px;
-      margin-bottom: 4px;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      margin-bottom: 6px;
     }
-    .sub-panel {
+
+    /* Wide frameless engraved sub-screens (ZERO box border!) */
+    .sub-screen {
       display: none;
       flex-direction: column;
-      width: clamp(540px, 74vw, 980px);
+      width: min(92%, 1060px);
       max-height: 92%;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      padding: 16px 24px;
-      gap: 10px;
-      box-shadow: 0 28px 90px rgba(0, 0, 0, 0.9);
-      overflow-y: auto;
+      gap: 14px;
     }
-    .sub-head {
+    .sub-header {
       display: flex;
-      align-items: center;
+      align-items: baseline;
       justify-content: space-between;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
-      padding-bottom: 8px;
+      gap: 16px;
     }
-    .sub-head h2 {
-      font-family: Georgia, serif;
-      font-size: clamp(15px, 1.7vw, 23px);
-      letter-spacing: 0.16em;
-      color: var(--gold);
-    }
-    .g-btn {
-      background: rgba(24, 30, 50, 0.9);
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      color: var(--text);
-      padding: 8px 14px;
-      font-size: clamp(11px, 1vw, 13.5px);
+    .sub-header h2 {
+      font-family: var(--font-display);
+      font-size: clamp(20px, 2.2vw, 32px);
       font-weight: 700;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.18em;
+      color: var(--ivory);
+    }
+
+    /* Challenger Ledger (Asymmetric 2-column — ZERO SaaS cards!) */
+    .ledger-layout {
+      display: grid;
+      grid-template-columns: 1.32fr 1px 0.92fr;
+      gap: 26px;
+      align-items: start;
+      padding-top: 4px;
+    }
+    .v-rule {
+      width: 1px;
+      height: 100%;
+      min-height: 280px;
+      background: linear-gradient(180deg, transparent, var(--gold-line), transparent);
+    }
+    .ledger-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ledger-list .nav-link {
+      font-size: clamp(14px, 1.32vw, 20px);
       white-space: nowrap;
+    }
+    .ledger-detail {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding-top: 8px;
+    }
+    .detail-num {
+      font-size: 11px;
+      letter-spacing: 0.22em;
+      color: var(--gold);
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .detail-name {
+      font-family: var(--font-display);
+      font-size: clamp(20px, 2.2vw, 30px);
+      color: var(--ivory);
+      line-height: 1.2;
+    }
+    .detail-desc {
+      font-size: clamp(12px, 1.05vw, 15px);
+      line-height: 1.6;
+      color: rgba(235, 230, 220, 0.78);
+    }
+    .detail-focus {
+      font-size: clamp(11px, 0.95vw, 13.5px);
+      color: var(--ash);
+      padding-top: 6px;
+      border-top: 1px solid var(--hairline);
+    }
+    .detail-focus b { color: var(--gold-hi); font-weight: 600; }
+
+    /* Engraved Keybind Table */
+    .preset-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 18px;
+    }
+    .preset-strip .lbl {
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      color: var(--ash);
+      text-transform: uppercase;
+    }
+    .kb-table {
+      display: flex;
+      flex-direction: column;
+    }
+    .kb-head, .kb-row {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr 1fr;
+      gap: 14px;
+      align-items: center;
+      padding: 5px 4px;
+      border-bottom: 1px solid var(--hairline);
+    }
+    .kb-head {
+      font-size: 10.5px;
+      letter-spacing: 0.16em;
+      color: var(--ash);
+      border-bottom-color: var(--gold-line);
+    }
+    .kb-label {
+      font-size: clamp(11.5px, 1vw, 14px);
+      color: var(--ivory);
+      font-weight: 500;
+    }
+    .kb-slot {
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(235, 230, 220, 0.22);
+      color: var(--gold-hi);
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: clamp(11px, 0.95vw, 13.5px);
+      font-weight: 700;
+      padding: 3px 6px;
+      text-align: center;
       cursor: pointer;
       transition: all 0.12s;
     }
-    .g-btn:hover {
-      border-color: var(--gold);
-      color: var(--gold-hi);
-      background: rgba(251, 191, 36, 0.16);
+    .kb-slot:hover { border-bottom-color: var(--gold); background: rgba(232, 190, 90, 0.1); }
+    .kb-slot.capturing {
+      color: #fff;
+      border-bottom-color: var(--gold-hi);
+      background: rgba(232, 190, 90, 0.22);
     }
-    .g-btn.active {
-      border-color: var(--emerald);
-      background: rgba(52, 211, 153, 0.2);
-      color: #a7f3d0;
-    }
-    .g-btn.sm {
-      padding: 6px 10px;
-      font-size: clamp(10px, 0.92vw, 12.5px);
-      text-align: left;
+    .kb-note {
+      font-size: 12px;
+      color: var(--ash);
     }
 
-    /* Challenger Cards */
-    .boss-grid {
+    /* Engraved 2-Column Settings, Calibration & Assists */
+    .settings-cols {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 12px;
+      grid-template-columns: 1fr 1px 1fr;
+      gap: 28px;
+      align-items: start;
     }
-    .boss-card {
-      background: rgba(18, 22, 38, 0.88);
-      border: 1px solid rgba(148, 163, 184, 0.22);
-      padding: 14px 16px;
-      text-align: left;
+    .set-col {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .sec-cap {
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      color: var(--gold);
+      font-weight: 700;
+      text-transform: uppercase;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--hairline);
+    }
+    .slider-row {
+      display: grid;
+      grid-template-columns: 148px 1fr 54px;
+      align-items: center;
+      gap: 12px;
+      font-size: clamp(11.5px, 0.95vw, 13.5px);
+      color: var(--ivory);
+    }
+    .slider-row span.val {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: var(--gold-hi);
+      font-weight: 600;
+    }
+    .slider-row input[type="range"] {
+      accent-color: var(--gold);
       cursor: pointer;
-      transition: all 0.14s;
+    }
+    .opt-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--hairline);
+      font-size: clamp(11.5px, 0.95vw, 13.5px);
+    }
+    .opt-row span { color: rgba(235, 230, 220, 0.85); }
+
+    /* Dojo Training & Combat Arts 2-column engraved layout */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1px 1fr;
+      gap: 26px;
+      align-items: start;
+    }
+    .plain-list {
       display: flex;
       flex-direction: column;
       gap: 5px;
     }
-    .boss-card:hover {
-      border-color: var(--gold);
-      transform: translateY(-2px);
-      background: rgba(30, 36, 58, 0.95);
-    }
-    .boss-card .num { font-size: 11px; letter-spacing: 0.14em; color: var(--cyan); font-weight: 800; }
-    .boss-card .name { font-family: Georgia, serif; font-size: clamp(13px, 1.3vw, 18px); color: var(--gold); font-weight: 900; }
-    .boss-card .desc { font-size: clamp(10px, 0.95vw, 12.5px); color: var(--muted); line-height: 1.4; }
-
-    /* Keybind Remapper */
-    .preset-row {
+    .moves-ul {
+      list-style: none;
       display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      align-items: center;
+      flex-direction: column;
+      gap: 9px;
+      font-size: clamp(11.5px, 0.98vw, 13.8px);
+      line-height: 1.5;
+      color: rgba(235, 230, 220, 0.82);
     }
-    .preset-row span { font-size: 11px; color: var(--muted); margin-right: 4px; letter-spacing: 0.08em; }
-    .kb-head, .kb-row {
-      display: grid;
-      grid-template-columns: 1.5fr 1fr 1fr;
-      gap: 8px;
-      align-items: center;
-    }
-    .kb-head {
-      font-size: 10.5px;
-      letter-spacing: 0.12em;
-      color: var(--muted);
-      padding: 0 4px 3px;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-    }
-    .kb-list { display: flex; flex-direction: column; gap: 4px; }
-    .kb-label { font-size: clamp(11px, 1vw, 13.5px); font-weight: 600; color: var(--text); }
-    .kb-slot {
-      background: rgba(15, 20, 35, 0.95);
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      color: var(--cyan);
-      padding: 5px 10px;
-      font-family: ui-monospace, monospace;
-      font-size: clamp(10.5px, 0.95vw, 12.5px);
-      font-weight: 800;
-      cursor: pointer;
-      transition: all 0.12s;
-    }
-    .kb-slot:hover { border-color: var(--gold); color: var(--gold-hi); }
-    .kb-slot.capturing {
-      border-color: var(--gold);
-      background: rgba(251, 191, 36, 0.25);
-      color: #fff;
-      animation: pulseCap 0.7s infinite alternate;
-    }
-    @keyframes pulseCap { from { opacity: 0.75; } to { opacity: 1; } }
-
-    /* Settings Sliders */
-    .set-grid { display: flex; flex-direction: column; gap: 12px; }
-    .slider-row {
-      display: grid;
-      grid-template-columns: 180px 1fr 56px;
-      align-items: center;
-      gap: 14px;
-      font-size: 13px;
-      font-weight: 700;
-    }
-    .slider-row input[type="range"] { accent-color: var(--gold); cursor: pointer; }
-    .toggle-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
-      margin-top: 4px;
-    }
-
-    /* Dojo Options Grid */
-    .dojo-section-title { font-size: 12px; letter-spacing: 0.14em; color: var(--emerald); font-weight: 800; }
-    .dojo-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
-    }
-
-    /* Move List */
-    .moves-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 14px;
-    }
-    .m-card {
-      background: rgba(16, 20, 35, 0.8);
-      border: 1px solid rgba(148, 163, 184, 0.2);
-      padding: 14px 16px;
-    }
-    .m-card h3 { font-size: 13px; color: var(--cyan); letter-spacing: 0.12em; margin-bottom: 8px; }
-    .m-card ul { list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: clamp(11px, 0.98vw, 13px); line-height: 1.45; color: #cbd5e1; }
-    .m-card li b { color: var(--gold-hi); }
+    .moves-ul b { color: var(--gold-hi); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -336,142 +425,173 @@
     <div id="viewport">
       <canvas id="game-canvas" tabindex="0"></canvas>
 
-      <!-- ANIMATED 1080p TITLE SCREEN MENU -->
+      <!-- FRAMELESS 1080p TITLE SCREEN (Zero boxes, zero colored stripes!) -->
       <div class="overlay open" id="screen-title">
-        <div class="title-logo">ASHWARD</div>
-        <div class="title-sub">RUNIC PARRY BOSS RUSH</div>
-        <nav class="title-menu" aria-label="Main Menu">
-          <button class="menu-item primary" id="t-dojo">SANCTUARY DOJO <span class="sub">7 LESSONS</span></button>
-          <button class="menu-item crimson" id="t-rush">BOSS RUSH GAUNTLET <span class="sub">4 BOSSES</span></button>
-          <button class="menu-item" id="t-challengers">SELECT CHALLENGER <span class="sub">PRACTICE DUEL</span></button>
-          <button class="menu-item" id="t-controls">CONTROLS &amp; KEYBINDS <span class="sub">MOUSE / KB</span></button>
-          <button class="menu-item" id="t-settings">SETTINGS &amp; AUDIO <span class="sub">VOL / VIDEO</span></button>
-          <button class="menu-item" id="t-fullscreen">FULLSCREEN <span class="sub">16:9 HD</span></button>
-        </nav>
-        <div class="title-footer" id="boot-badge">INITIALIZING BLOOD WASM ENGINE…</div>
+        <div class="title-wrap">
+          <div class="title-logo">ASHWARD</div>
+          <div class="title-sub">Runic Parry Boss Rush</div>
+          <svg class="filigree" viewBox="0 0 400 12" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="fg1" x1="0" x2="1"><stop offset="0" stop-color="#e8be5a" stop-opacity="0.75"/><stop offset="0.7" stop-color="#fae29c" stop-opacity="0.45"/><stop offset="1" stop-color="#e8be5a" stop-opacity="0"/></linearGradient></defs>
+            <rect x="0" y="5.5" width="400" height="1.2" fill="url(#fg1)"/>
+            <polygon points="8,2 12,6 8,10 4,6" fill="#fae29c"/>
+          </svg>
+          <nav class="title-menu" aria-label="Main Menu">
+            <button class="nav-link" id="t-dojo">Sanctuary Dojo <span class="hint">Training</span></button>
+            <button class="nav-link" id="t-rush">Boss Rush <span class="hint">4 Challengers</span></button>
+            <button class="nav-link" id="t-challengers">Challengers <span class="hint">Select Duel</span></button>
+            <button class="nav-link" id="t-controls">Controls <span class="hint">Mouse &amp; Keys</span></button>
+            <button class="nav-link" id="t-settings">Settings <span class="hint">Audio &amp; Assists</span></button>
+            <button class="nav-link" id="t-fullscreen">Fullscreen <span class="hint">16:9 HD</span></button>
+          </nav>
+        </div>
+        <div class="title-footer" id="boot-badge">INITIALIZING ENGINE…</div>
       </div>
 
-      <!-- IN-GAME ESC PAUSE & SUBMENU SYSTEM -->
+      <!-- FRAMELESS ESC PAUSE & ENGRAVED SUB-SCREENS -->
       <div class="overlay" id="screen-pause">
-        <div class="pause-box" id="pause-main">
-          <div class="pause-title">PAUSED</div>
-          <button class="menu-item primary" id="p-resume">RESUME <span class="sub">ESC</span></button>
-          <button class="menu-item" id="p-restart">RESTART ENCOUNTER <span class="sub">R</span></button>
-          <button class="menu-item primary" id="p-dojo">DOJO TRAINING <span class="sub">DRILLS</span></button>
-          <button class="menu-item" id="p-challengers">SELECT CHALLENGER <span class="sub">BOSSES / RUSH</span></button>
-          <button class="menu-item" id="p-moves">MOVE LIST &amp; COMBOS <span class="sub">TAB</span></button>
-          <button class="menu-item" id="p-controls">CONTROLS &amp; KEYBINDS <span class="sub">REBIND</span></button>
-          <button class="menu-item" id="p-settings">SETTINGS &amp; AUDIO <span class="sub">VOL / HITBOX</span></button>
-          <button class="menu-item crimson" id="p-title">RETURN TO TITLE <span class="sub">MENU</span></button>
+        <div class="pause-column" id="pause-main">
+          <div class="pause-heading">PAUSED</div>
+          <svg class="filigree" viewBox="0 0 400 12" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="fg2" x1="0" x2="1"><stop offset="0" stop-color="#e8be5a" stop-opacity="0"/><stop offset="0.5" stop-color="#fae29c" stop-opacity="0.8"/><stop offset="1" stop-color="#e8be5a" stop-opacity="0"/></linearGradient></defs>
+            <rect x="0" y="5.5" width="400" height="1.2" fill="url(#fg2)"/>
+            <polygon points="200,1.5 205,6 200,10.5 195,6" fill="#fae29c"/>
+          </svg>
+          <button class="nav-link" id="p-resume">Resume <span class="hint">ESC</span></button>
+          <button class="nav-link" id="p-restart">Restart <span class="hint">R</span></button>
+          <button class="nav-link" id="p-dojo">Dojo Drills <span class="hint">Sanctuary</span></button>
+          <button class="nav-link" id="p-challengers">Challengers <span class="hint">Duels</span></button>
+          <button class="nav-link" id="p-moves">Combat Arts <span class="hint">TAB</span></button>
+          <button class="nav-link" id="p-controls">Controls <span class="hint">Rebind</span></button>
+          <button class="nav-link" id="p-settings">Settings <span class="hint">Audio &amp; Assists</span></button>
+          <button class="nav-link" id="p-title">Title Screen <span class="hint">Exit</span></button>
         </div>
 
-        <!-- SUBMENU: CHALLENGER SELECT -->
-        <div class="sub-panel" id="sub-challengers">
-          <div class="sub-head">
-            <h2>SELECT CHALLENGER</h2>
-            <button class="g-btn" data-back>BACK [ESC]</button>
+        <!-- SUB-SCREEN: CHALLENGERS LEDGER -->
+        <div class="sub-screen" id="sub-challengers">
+          <div class="sub-header">
+            <h2>CHALLENGERS</h2>
+            <button class="ink-btn" data-back>Back [ESC]</button>
           </div>
-          <div class="boss-grid">
-            <button class="boss-card" data-encounter="0,0">
-              <span class="num">CHALLENGER I  ·  CINDER FORGE</span>
-              <span class="name">VEYR, THE CINDER WARDEN</span>
-              <span class="desc">Master rhythm parrying, Flash Counters, Phase-Dashing Crimson Charges, and Pogo-bouncing magma waves.</span>
-            </button>
-            <button class="boss-card" data-encounter="1,0">
-              <span class="num">CHALLENGER II  ·  ASTRAL OBSERVATORY</span>
-              <span class="name">SERAPHINA, THE ASTRAL WEAVER</span>
-              <span class="desc">Master multi-orb Spell Reflection, reading violet Blink Runes, vertical Up-Slash, and Blink Strike gap-closing.</span>
-            </button>
-            <button class="boss-card" data-encounter="2,0">
-              <span class="num">CHALLENGER III  ·  STORM BASTION</span>
-              <span class="name">KALDOR, THE IRON JUGGERNAUT</span>
-              <span class="desc">Master shattering Runic Armor with Charged Cleaves &amp; Arcane Arts, pogoing seismic waves, and heavy punishes.</span>
-            </button>
-            <button class="boss-card" data-encounter="3,0">
-              <span class="num">CHALLENGER IV  ·  ECLIPSE THRONE</span>
-              <span class="name">MALAKOR, THE ECLIPSE SOVEREIGN</span>
-              <span class="desc">The final synthesis — chain-parry his musical 4-hit Eclipse Cadence, reflect spears, Dash+Pogo, and break Phase II Aegis.</span>
-            </button>
-          </div>
-          <div class="preset-row">
-            <button class="g-btn active" data-encounter="4,2">ENTER SANCTUARY DOJO</button>
-            <button class="g-btn" data-encounter="0,1">START FULL 4-BOSS RUSH GAUNTLET</button>
-          </div>
-        </div>
-
-        <!-- SUBMENU: CONTROLS & KEYBINDS (MOUSE + KEYBOARD) -->
-        <div class="sub-panel" id="sub-controls">
-          <div class="sub-head">
-            <h2>CONTROLS &amp; KEYBINDS</h2>
-            <button class="g-btn" data-back>BACK [ESC]</button>
-          </div>
-          <div class="preset-row">
-            <span>PRESETS:</span>
-            <button class="g-btn sm" data-preset="mouse_wasd">Mouse + WASD (LMB Slash / RMB Parry)</button>
-            <button class="g-btn sm" data-preset="kb_jkl">Keyboard (WASD + JKL)</button>
-            <button class="g-btn sm" data-preset="kb_zxc">Keyboard (Arrows + ZXC)</button>
-          </div>
-          <div class="kb-head">
-            <span>ACTION</span>
-            <span>PRIMARY (CLICK TO REBIND)</span>
-            <span>SECONDARY (CLICK TO REBIND)</span>
-          </div>
-          <div class="kb-list" id="keybind-rows"></div>
-          <div style="font-size:12px;color:var(--muted);">Click any slot and press any keyboard key or mouse button (Left, Right, Middle, Side). Press ESC to cancel. Gamepad is always supported automatically.</div>
-        </div>
-
-        <!-- SUBMENU: DOJO TRAINING OPTIONS -->
-        <div class="sub-panel" id="sub-dojo">
-          <div class="sub-head">
-            <h2>DOJO TRAINING OPTIONS</h2>
-            <button class="g-btn" data-back>BACK [ESC]</button>
-          </div>
-          <div class="dojo-section-title">GUIDED MASTERY LESSONS (JUMP TO ANY DRILL)</div>
-          <div class="dojo-grid" id="dojo-lessons-grid"></div>
-          <div class="dojo-section-title">CUSTOM AUTOMATON BEHAVIOR</div>
-          <div class="dojo-grid">
-            <button class="g-btn sm" data-dummy="0">Guided Lesson Mode</button>
-            <button class="g-btn sm" data-dummy="1">Passive Combo Dummy</button>
-            <button class="g-btn sm" data-dummy="2">Repeat Gold Parry Strikes</button>
-            <button class="g-btn sm" data-dummy="3">Repeat Reflectable Arcane Orbs</button>
-            <button class="g-btn sm" data-dummy="4">Repeat Crimson Lunges (Dash)</button>
-            <button class="g-btn sm" data-dummy="5">Repeat Floor Shockwaves (Pogo)</button>
-            <button class="g-btn sm" data-dummy="6">Repeat Runic Armor Guard</button>
-            <button class="g-btn sm" data-dummy="7">Mixed Free Sparring</button>
-          </div>
-          <div class="preset-row">
-            <button class="g-btn" id="dojo-refill">REFILL SOUL &amp; FULL MANA</button>
+          <svg class="filigree" viewBox="0 0 800 12" preserveAspectRatio="none" aria-hidden="true">
+            <rect x="0" y="5.5" width="800" height="1" fill="rgba(232,190,90,0.45)"/>
+            <polygon points="10,2 14,6 10,10 6,6" fill="#fae29c"/>
+            <polygon points="790,2 794,6 790,10 786,6" fill="#fae29c"/>
+          </svg>
+          <div class="ledger-layout">
+            <div class="ledger-list">
+              <button class="nav-link" data-encounter="0,0" data-preview="0">I. Veyr, the Cinder Warden <span class="hint">Forge</span></button>
+              <button class="nav-link" data-encounter="1,0" data-preview="1">II. Seraphina, the Astral Weaver <span class="hint">Observatory</span></button>
+              <button class="nav-link" data-encounter="2,0" data-preview="2">III. Kaldor, the Iron Juggernaut <span class="hint">Bastion</span></button>
+              <button class="nav-link" data-encounter="3,0" data-preview="3">IV. Malakor, the Eclipse Sovereign <span class="hint">Throne</span></button>
+              <div style="height:8px"></div>
+              <button class="nav-link" data-encounter="0,1" data-preview="rush">Boss Rush Gauntlet <span class="hint">All Four</span></button>
+              <button class="nav-link" data-encounter="4,2" data-preview="dojo">Sanctuary Dojo <span class="hint">Practice</span></button>
+            </div>
+            <div class="v-rule"></div>
+            <div class="ledger-detail" id="challenger-detail">
+              <div class="detail-num" id="cd-num">CHALLENGER I  —  CINDER FORGE</div>
+              <div class="detail-name" id="cd-name">Veyr, the Cinder Warden</div>
+              <div class="detail-desc" id="cd-desc">A furnace-hearted knight swinging heavy two- and three-beat forge cadences. Clean deflects open instant Flash Counters, while crimson charges demand a Phase-Dash through his blade.</div>
+              <div class="detail-focus" id="cd-focus"><b>Mastery Focus:</b> Rhythm Deflects, Flash Counter, Phase-Dash, and Down-Thrust Pogo over magma waves.</div>
+            </div>
           </div>
         </div>
 
-        <!-- SUBMENU: MOVE LIST -->
-        <div class="sub-panel" id="sub-moves">
-          <div class="sub-head">
-            <h2>MOVE LIST &amp; COMBAT ARTS</h2>
-            <button class="g-btn" data-back>BACK [ESC]</button>
+        <!-- SUB-SCREEN: CONTROLS & KEYBINDS -->
+        <div class="sub-screen" id="sub-controls">
+          <div class="sub-header">
+            <h2>CONTROLS</h2>
+            <button class="ink-btn" data-back>Back [ESC]</button>
+          </div>
+          <div class="preset-strip">
+            <span class="lbl">Presets</span>
+            <button class="ink-btn" data-preset="mouse_wasd">Mouse + WASD (LMB / RMB)</button>
+            <button class="ink-btn" data-preset="kb_jkl">Keyboard (WASD + JKL)</button>
+            <button class="ink-btn" data-preset="kb_zxc">Keyboard (Arrows + ZXC)</button>
+          </div>
+          <div class="kb-table">
+            <div class="kb-head">
+              <span>ACTION</span>
+              <span style="text-align:center">PRIMARY</span>
+              <span style="text-align:center">SECONDARY</span>
+            </div>
+            <div id="keybind-rows"></div>
+          </div>
+          <div class="kb-note">Select any binding and press a keyboard key or mouse button (LMB, RMB, MMB, Side). Press ESC to cancel. Gamepad is active automatically.</div>
+        </div>
+
+        <!-- SUB-SCREEN: DOJO DRILLS -->
+        <div class="sub-screen" id="sub-dojo">
+          <div class="sub-header">
+            <h2>DOJO DRILLS</h2>
+            <button class="ink-btn" data-back>Back [ESC]</button>
+          </div>
+          <div class="two-col">
+            <div class="plain-list">
+              <div class="sec-cap">Guided Mastery Lessons</div>
+              <div id="dojo-lessons-grid" class="plain-list"></div>
+            </div>
+            <div class="v-rule"></div>
+            <div class="plain-list">
+              <div class="sec-cap">Automaton Behavior</div>
+              <button class="ink-btn" data-dummy="0">Guided Lesson Sequence</button>
+              <button class="ink-btn" data-dummy="1">Passive Combo Target</button>
+              <button class="ink-btn" data-dummy="2">Repeat Gold Parry Strikes</button>
+              <button class="ink-btn" data-dummy="3">Repeat Reflectable Arcane Orbs</button>
+              <button class="ink-btn" data-dummy="4">Repeat Crimson Lunges (Dash)</button>
+              <button class="ink-btn" data-dummy="5">Repeat Floor Shockwaves (Pogo)</button>
+              <button class="ink-btn" data-dummy="6">Repeat Runic Armor Guard</button>
+              <button class="ink-btn" data-dummy="7">Mixed Free Sparring</button>
+              <div style="height:8px"></div>
+              <button class="ink-btn active" id="dojo-refill">Restore Soul &amp; Full Focus</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-SCREEN: COMBAT ARTS -->
+        <div class="sub-screen" id="sub-moves">
+          <div class="sub-header">
+            <h2>COMBAT ARTS</h2>
+            <button class="ink-btn" data-back>Back [ESC]</button>
           </div>
           <div id="moves-dynamic"></div>
         </div>
 
-        <!-- SUBMENU: SETTINGS & AUDIO -->
-        <div class="sub-panel" id="sub-settings">
-          <div class="sub-head">
-            <h2>SETTINGS &amp; AUDIO</h2>
-            <button class="g-btn" data-back>BACK [ESC]</button>
+        <!-- SUB-SCREEN: SETTINGS, CALIBRATION & ASSISTS -->
+        <div class="sub-screen" id="sub-settings">
+          <div class="sub-header">
+            <h2>SETTINGS &amp; ASSISTS</h2>
+            <button class="ink-btn" data-back>Back [ESC]</button>
           </div>
-          <div class="set-grid">
-            <label class="slider-row">MASTER VOLUME <input type="range" id="set-master" min="0" max="100" value="78" /> <span id="val-master">78%</span></label>
-            <label class="slider-row">COMBAT SFX <input type="range" id="set-sfx" min="0" max="100" value="95" /> <span id="val-sfx">95%</span></label>
-            <label class="slider-row">MUSIC VOLUME <input type="range" id="set-music" min="0" max="100" value="34" /> <span id="val-music">34%</span></label>
-            <label class="slider-row">SCREEN SHAKE <input type="range" id="set-shake" min="0" max="100" value="100" /> <span id="val-shake">100%</span></label>
-          </div>
-          <div class="toggle-grid">
-            <button class="g-btn" id="tog-mute">ALL AUDIO: ON</button>
-            <button class="g-btn" id="tog-bgm">MUSIC: ON</button>
-            <button class="g-btn" id="tog-hitbox">HITBOX OVERLAY [H]: OFF</button>
-            <button class="g-btn" id="tog-slowmo">SLOW-MO 50% [T]: OFF</button>
-            <button class="g-btn" id="tog-fps">FPS COUNTER: OFF</button>
-            <button class="g-btn" id="tog-full">TOGGLE FULLSCREEN</button>
+          <div class="settings-cols">
+            <div class="set-col">
+              <div class="sec-cap">Audio &amp; Latency Calibration</div>
+              <label class="slider-row">Master Volume <input type="range" id="set-master" min="0" max="100" value="78" /><span class="val" id="val-master">78%</span></label>
+              <label class="slider-row">Combat SFX <input type="range" id="set-sfx" min="0" max="100" value="95" /><span class="val" id="val-sfx">95%</span></label>
+              <label class="slider-row">Music Volume <input type="range" id="set-music" min="0" max="100" value="34" /><span class="val" id="val-music">34%</span></label>
+              <label class="slider-row">A/V Offset <input type="range" id="set-av" min="-60" max="60" step="5" value="0" /><span class="val" id="val-av">0 ms</span></label>
+              <div class="opt-row"><span>Audio Output</span><div><button class="ink-btn" id="tog-mute">Audio: On</button> <button class="ink-btn" id="tog-bgm">Music: On</button> <button class="ink-btn" id="btn-test-av">Test Chime</button></div></div>
+
+              <div class="sec-cap" style="margin-top:6px">Display &amp; Comfort</div>
+              <div class="opt-row"><span>Screen Shake</span><button class="ink-btn" id="tog-shake">Full</button></div>
+              <div class="opt-row"><span>Screen Flash Effects</span><button class="ink-btn" id="tog-flash">Full</button></div>
+              <div class="opt-row"><span>High-Legibility Font</span><button class="ink-btn" id="tog-font">Off</button></div>
+            </div>
+
+            <div class="v-rule"></div>
+
+            <div class="set-col">
+              <div class="sec-cap">Assist Options</div>
+              <label class="slider-row">Game Speed <input type="range" id="set-speed" min="50" max="100" step="5" value="100" /><span class="val" id="val-speed">100%</span></label>
+              <label class="slider-row">Parry Window <input type="range" id="set-parry" min="100" max="160" step="10" value="100" /><span class="val" id="val-parry">100%</span></label>
+              <div class="opt-row"><span>Damage Taken</span><button class="ink-btn" id="tog-dmg">Normal</button></div>
+              <div class="kb-note">Tailor pace, timing, or lethality freely without locking bosses or progress.</div>
+
+              <div class="sec-cap" style="margin-top:6px">Diagnostics &amp; Viewport</div>
+              <div class="opt-row"><span>Hitbox Overlay [H]</span><button class="ink-btn" id="tog-hitbox">Off</button></div>
+              <div class="opt-row"><span>FPS Counter</span><button class="ink-btn" id="tog-fps">Off</button></div>
+              <div class="opt-row"><span>Display Mode</span><button class="ink-btn" id="tog-full">Toggle Fullscreen</button></div>
+            </div>
           </div>
         </div>
       </div>

@@ -108,7 +108,25 @@ export class AshwardAudio {
     this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-    this._steelRing(t, confirm ? 860 : 620, confirm ? 0.14 : 0.08, confirm ? 0.22 : 0.12, 0.8);
+    this._steelRing(t, confirm ? 840 : 590, confirm ? 0.14 : 0.08, confirm ? 0.18 : 0.1, 0.75);
+  }
+
+  playCalibrationChime() {
+    this.unlock();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    this._steelRing(t, 880, 0.25, 0.35, 1.1);
+  }
+
+  // Briefly duck music (-6 dB) on major parries/breaks/ripostes so combat steel slices cleanly through the mix
+  duckMusic(duration = 0.24) {
+    if (!this.musicBus || !this.ctx || this.musicMuted) return;
+    const t = this.ctx.currentTime;
+    const base = this.musicVol;
+    this.musicBus.gain.cancelScheduledValues(t);
+    this.musicBus.gain.setValueAtTime(Math.max(0.001, this.musicBus.gain.value), t);
+    this.musicBus.gain.linearRampToValueAtTime(base * 0.45, t + 0.015);
+    this.musicBus.gain.exponentialRampToValueAtTime(Math.max(0.001, base), t + duration);
   }
 
   _makeNoise(secs, pink) {
@@ -229,18 +247,24 @@ export class AshwardAudio {
     this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
+    const jitter = 0.95 + Math.random() * 0.1;
 
-    // 1: SLASH — crisp blade air-slice
+    // Duck music briefly on major parry/break/shatter/riposte/ultimate moments!
+    if (mask & (4 | 8 | 16 | 131072 | 524288)) {
+      this.duckMusic((mask & (16 | 524288)) ? 0.45 : 0.22);
+    }
+
+    // 1: SLASH — crisp blade air-slice with subtle anti-fatigue pitch variance
     if (mask & 1) {
-      const pitchShift = 1 + (comboStep % 4) * 0.11;
+      const pitchShift = (1 + (comboStep % 4) * 0.11) * jitter;
       this._noiseBurst(t, 0.095, 'bandpass', 2400 * pitchShift, 620 * pitchShift, 2.2, 0.34, true);
       this._noiseBurst(t, 0.06, 'highpass', 3800 * pitchShift, 1800, 1.2, 0.16, false);
     }
     // 2: HIT — Dead Cells crunchy meaty slash impact
     if (mask & 2) {
-      this._subDrop(t, 165, 46, 0.11, 0.48, true);
-      this._noiseBurst(t, 0.07, 'bandpass', 1900, 420, 1.5, 0.42, false);
-      this._steelRing(t, 520, 0.11, 0.14, 0.7);
+      this._subDrop(t, 165 * jitter, 46, 0.11, 0.48, true);
+      this._noiseBurst(t, 0.07, 'bandpass', 1900 * jitter, 420, 1.5, 0.42, false);
+      this._steelRing(t, 520 * jitter, 0.11, 0.14, 0.7);
     }
     // 4: PERFECT PARRY — iconic Sekiro SHING! climbs in pitch with streak
     if (mask & 4) {
