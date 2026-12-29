@@ -3,351 +3,477 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>ASHWARD — Parry-Based Magic Swordsman Boss Rush</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0e1a'/%3E%3Cpath d='M16 4 L21 16 L16 28 L11 16 Z' fill='%23fbbf24' stroke='%2338bdf8' stroke-width='1.5'/%3E%3C/svg%3E" />
+  <title>ASHWARD</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2307080f'/%3E%3Cpath d='M16 3 L21 16 L16 29 L11 16 Z' fill='%23fbbf24' stroke='%2338bdf8' stroke-width='1.6'/%3E%3C/svg%3E" />
   <style>
     :root {
-      --bg: #07080e;
-      --panel: #101320;
-      --panel-2: #171b2d;
-      --border: rgba(148, 163, 184, 0.18);
-      --text: #e2e8f0;
-      --muted: #94a3b8;
       --gold: #fbbf24;
+      --gold-hi: #fef08a;
       --cyan: #38bdf8;
       --crimson: #ef4444;
       --emerald: #34d399;
       --violet: #c084fc;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --panel: rgba(9, 11, 20, 0.9);
+      --border: rgba(251, 191, 36, 0.28);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
+      width: 100%;
       height: 100%;
-      background: radial-gradient(circle at 50% 0%, #14182b 0%, var(--bg) 70%);
+      background: #000;
       color: var(--text);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      overflow-x: hidden;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     }
-    body {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
+    #game-shell {
+      width: 100vw;
       height: 100vh;
-      padding: 8px 14px 10px;
-      gap: 6px;
-    }
-    .topbar {
-      width: 100%;
-      max-width: 1200px;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      padding: 6px 12px;
-      background: rgba(16, 19, 32, 0.88);
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      backdrop-filter: blur(8px);
-      flex-shrink: 0;
-    }
-    .brand {
-      display: flex;
-      align-items: baseline;
-      gap: 10px;
-    }
-    .brand h1 {
-      font-size: 15px;
-      letter-spacing: 0.2em;
-      color: var(--gold);
-      font-weight: 900;
-    }
-    .badge {
-      font-size: 10px;
-      letter-spacing: 0.08em;
-      color: var(--cyan);
-      background: rgba(56, 189, 248, 0.12);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      padding: 2px 7px;
-      border-radius: 999px;
-    }
-    .nav-group {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 5px;
-    }
-    button, select {
-      font-family: inherit;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      color: var(--text);
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 4px 9px;
-      cursor: pointer;
-      transition: border-color 0.12s, background 0.12s, transform 0.08s;
-    }
-    button:hover, select:hover {
-      border-color: rgba(251, 191, 36, 0.5);
-      background: #1e243b;
-    }
-    button:active { transform: translateY(1px); }
-    button.active {
-      background: rgba(251, 191, 36, 0.18);
-      border-color: var(--gold);
-      color: #fef08a;
-    }
-    button.dojo-btn.active {
-      background: rgba(52, 211, 153, 0.18);
-      border-color: var(--emerald);
-      color: #a7f3d0;
-    }
-    button.rush-btn {
-      border-color: rgba(239, 68, 68, 0.45);
-      color: #fecaca;
-    }
-    button.rush-btn.active {
-      background: rgba(239, 68, 68, 0.22);
-      border-color: var(--crimson);
-      color: #fff;
-    }
-    .stage-wrap {
-      width: 100%;
-      max-width: 1200px;
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-    }
-    .canvas-frame {
-      flex: 1;
-      min-height: 0;
-      aspect-ratio: 16 / 9;
-      max-width: min(100%, calc((100vh - 148px) * 16 / 9));
-      max-height: calc(100vh - 148px);
-      background: #04050a;
-      border: 2px solid rgba(251, 191, 36, 0.25);
-      border-radius: 9px;
-      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.72), 0 0 32px rgba(56, 189, 248, 0.08);
-      overflow: hidden;
+      background: #000;
       position: relative;
+    }
+    #viewport {
+      position: relative;
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: min(100vh, calc(100vw * 9 / 16));
+      background: #04050a;
+      overflow: hidden;
+      box-shadow: 0 0 80px rgba(0, 0, 0, 0.95);
     }
     #game-canvas {
       width: 100%;
       height: 100%;
       display: block;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
       outline: none;
+      cursor: crosshair;
     }
-    .dojo-bar {
-      width: 100%;
-      max-width: 1120px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      padding: 5px 10px;
-      background: rgba(16, 26, 24, 0.82);
-      border: 1px solid rgba(52, 211, 153, 0.35);
-      border-radius: 8px;
-      flex-shrink: 0;
-    }
-    .dojo-bar .label {
-      font-size: 10px;
-      color: var(--emerald);
-      font-weight: 800;
-      letter-spacing: 0.1em;
-    }
-    .controls-strip {
-      width: 100%;
-      max-width: 1120px;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 6px 14px;
-      padding: 6px 12px;
-      background: rgba(16, 19, 32, 0.75);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      font-size: 10.5px;
-      color: var(--muted);
-      flex-shrink: 0;
-    }
-    .controls-strip span b {
-      color: var(--text);
-      background: #1e293b;
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      padding: 1px 5px;
-      border-radius: 4px;
-      margin-right: 4px;
-    }
-    .modal-backdrop {
-      position: fixed;
+
+    /* -------- IN-GAME TITLE SCREEN OVERLAY -------- */
+    .overlay {
+      position: absolute;
       inset: 0;
-      background: rgba(4, 6, 14, 0.8);
-      backdrop-filter: blur(6px);
       display: none;
+      z-index: 20;
+    }
+    .overlay.open { display: flex; }
+
+    #screen-title {
+      flex-direction: column;
+      justify-content: center;
+      padding: 6% 7%;
+    }
+    .title-logo {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: clamp(36px, 5.8vw, 84px);
+      font-weight: 900;
+      letter-spacing: 0.24em;
+      color: var(--gold);
+      text-shadow: 0 6px 36px rgba(251, 191, 36, 0.35), 0 4px 12px #000;
+      line-height: 1;
+    }
+    .title-sub {
+      margin-top: 10px;
+      font-size: clamp(11px, 1.25vw, 17px);
+      letter-spacing: 0.3em;
+      color: var(--cyan);
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .title-menu {
+      margin-top: 4.5%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: clamp(250px, 28vw, 390px);
+    }
+    .menu-item {
+      text-align: left;
+      background: linear-gradient(90deg, rgba(16, 20, 36, 0.88), rgba(16, 20, 36, 0.35));
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-left: 3px solid transparent;
+      color: var(--text);
+      padding: clamp(9px, 1.2vh, 14px) 18px;
+      font-size: clamp(12px, 1.25vw, 17px);
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .menu-item span.sub {
+      font-size: 0.72em;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      white-space: nowrap;
+      margin-left: 10px;
+    }
+    .menu-item:hover {
+      background: linear-gradient(90deg, rgba(251, 191, 36, 0.2), rgba(16, 20, 36, 0.55));
+      border-color: rgba(251, 191, 36, 0.55);
+      border-left-color: var(--gold);
+      color: var(--gold-hi);
+      transform: translateX(6px);
+    }
+    .menu-item.primary {
+      border-left-color: var(--emerald);
+    }
+    .menu-item.crimson {
+      border-left-color: var(--crimson);
+    }
+    .title-footer {
+      position: absolute;
+      bottom: 4%;
+      left: 7%;
+      font-size: clamp(10px, 0.95vw, 13px);
+      letter-spacing: 0.12em;
+      color: rgba(148, 163, 184, 0.75);
+    }
+
+    /* -------- IN-GAME ESC PAUSE & SUBMENU SYSTEM -------- */
+    #screen-pause {
       align-items: center;
       justify-content: center;
-      padding: 20px;
-      z-index: 50;
+      background: rgba(5, 7, 14, 0.74);
+      backdrop-filter: blur(8px);
+      padding: 3%;
     }
-    .modal-backdrop.open { display: flex; }
-    .modal {
-      width: 100%;
-      max-width: 780px;
-      max-height: 86vh;
-      overflow-y: auto;
+    .pause-box {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      width: clamp(300px, 34vw, 440px);
       background: var(--panel);
-      border: 1px solid rgba(251, 191, 36, 0.35);
-      border-radius: 12px;
-      padding: 20px 24px;
-      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85);
+      border: 1px solid var(--border);
+      padding: 24px 26px;
+      gap: 9px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.85);
     }
-    .modal-head {
+    .pause-title {
+      font-family: Georgia, serif;
+      font-size: clamp(20px, 2.2vw, 30px);
+      letter-spacing: 0.2em;
+      color: var(--gold);
+      text-align: center;
+      padding-bottom: 12px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .sub-panel {
+      display: none;
+      flex-direction: column;
+      width: clamp(540px, 74vw, 980px);
+      max-height: 92%;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 16px 24px;
+      gap: 10px;
+      box-shadow: 0 28px 90px rgba(0, 0, 0, 0.9);
+      overflow-y: auto;
+    }
+    .sub-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 14px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      padding-bottom: 8px;
     }
-    .modal-head h2 {
-      font-size: 15px;
-      letter-spacing: 0.14em;
+    .sub-head h2 {
+      font-family: Georgia, serif;
+      font-size: clamp(15px, 1.7vw, 23px);
+      letter-spacing: 0.16em;
       color: var(--gold);
     }
-    .grid-2 {
+    .g-btn {
+      background: rgba(24, 30, 50, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: var(--text);
+      padding: 8px 14px;
+      font-size: clamp(11px, 1vw, 13.5px);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .g-btn:hover {
+      border-color: var(--gold);
+      color: var(--gold-hi);
+      background: rgba(251, 191, 36, 0.16);
+    }
+    .g-btn.active {
+      border-color: var(--emerald);
+      background: rgba(52, 211, 153, 0.2);
+      color: #a7f3d0;
+    }
+    .g-btn.sm {
+      padding: 6px 10px;
+      font-size: clamp(10px, 0.92vw, 12.5px);
+      text-align: left;
+    }
+
+    /* Challenger Cards */
+    .boss-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .boss-card {
+      background: rgba(18, 22, 38, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      padding: 14px 16px;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.14s;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .boss-card:hover {
+      border-color: var(--gold);
+      transform: translateY(-2px);
+      background: rgba(30, 36, 58, 0.95);
+    }
+    .boss-card .num { font-size: 11px; letter-spacing: 0.14em; color: var(--cyan); font-weight: 800; }
+    .boss-card .name { font-family: Georgia, serif; font-size: clamp(13px, 1.3vw, 18px); color: var(--gold); font-weight: 900; }
+    .boss-card .desc { font-size: clamp(10px, 0.95vw, 12.5px); color: var(--muted); line-height: 1.4; }
+
+    /* Keybind Remapper */
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      align-items: center;
+    }
+    .preset-row span { font-size: 11px; color: var(--muted); margin-right: 4px; letter-spacing: 0.08em; }
+    .kb-head, .kb-row {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr 1fr;
+      gap: 8px;
+      align-items: center;
+    }
+    .kb-head {
+      font-size: 10.5px;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+      padding: 0 4px 3px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .kb-list { display: flex; flex-direction: column; gap: 4px; }
+    .kb-label { font-size: clamp(11px, 1vw, 13.5px); font-weight: 600; color: var(--text); }
+    .kb-slot {
+      background: rgba(15, 20, 35, 0.95);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: var(--cyan);
+      padding: 5px 10px;
+      font-family: ui-monospace, monospace;
+      font-size: clamp(10.5px, 0.95vw, 12.5px);
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .kb-slot:hover { border-color: var(--gold); color: var(--gold-hi); }
+    .kb-slot.capturing {
+      border-color: var(--gold);
+      background: rgba(251, 191, 36, 0.25);
+      color: #fff;
+      animation: pulseCap 0.7s infinite alternate;
+    }
+    @keyframes pulseCap { from { opacity: 0.75; } to { opacity: 1; } }
+
+    /* Settings Sliders */
+    .set-grid { display: flex; flex-direction: column; gap: 12px; }
+    .slider-row {
+      display: grid;
+      grid-template-columns: 180px 1fr 56px;
+      align-items: center;
+      gap: 14px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .slider-row input[type="range"] { accent-color: var(--gold); cursor: pointer; }
+    .toggle-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    /* Dojo Options Grid */
+    .dojo-section-title { font-size: 12px; letter-spacing: 0.14em; color: var(--emerald); font-weight: 800; }
+    .dojo-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    /* Move List */
+    .moves-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
       gap: 14px;
     }
-    .card {
-      background: rgba(23, 27, 45, 0.72);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 14px;
+    .m-card {
+      background: rgba(16, 20, 35, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      padding: 14px 16px;
     }
-    .card h3 {
-      font-size: 12px;
-      color: var(--cyan);
-      margin-bottom: 8px;
-      letter-spacing: 0.08em;
-    }
-    .card ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 11px; line-height: 1.45; }
-    .card li b { color: #fef08a; }
-    .boss-list { margin-top: 14px; }
-    .boss-list h3 { color: var(--gold); }
+    .m-card h3 { font-size: 13px; color: var(--cyan); letter-spacing: 0.12em; margin-bottom: 8px; }
+    .m-card ul { list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: clamp(11px, 0.98vw, 13px); line-height: 1.45; color: #cbd5e1; }
+    .m-card li b { color: var(--gold-hi); }
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <h1>ASHWARD</h1>
-      <span class="badge" id="wasm-status">LOADING BLOOD WASM…</span>
-    </div>
-    <nav class="nav-group" aria-label="Encounter select">
-      <button class="dojo-btn active" data-mode="4,2">DOJO</button>
-      <button class="rush-btn" data-mode="0,1">BOSS RUSH (4)</button>
-      <button data-mode="0,0">I. VEYR</button>
-      <button data-mode="1,0">II. SERAPHINA</button>
-      <button data-mode="2,0">III. KALDOR</button>
-      <button data-mode="3,0">IV. MALAKOR</button>
-    </nav>
-    <div class="nav-group">
-      <button id="btn-moves">MOVES [TAB]</button>
-      <button id="btn-sfx">SFX: ON</button>
-      <button id="btn-music">BGM: ON</button>
-    </div>
-  </header>
-
-  <main class="stage-wrap">
-    <div class="dojo-bar" id="dojo-bar">
-      <div class="nav-group">
-        <span class="label">DOJO TRAINING</span>
-        <select id="dojo-drill" aria-label="Select Dojo Lesson"></select>
-        <select id="dojo-behavior" aria-label="Dummy Behavior">
-          <option value="0">Dummy: Guided Lesson</option>
-          <option value="1">Dummy: Passive Target</option>
-          <option value="2">Dummy: Gold Parry Strikes</option>
-          <option value="3">Dummy: Arcane Orbs (Reflect)</option>
-          <option value="4">Dummy: Crimson Lunge (Dash)</option>
-          <option value="5">Dummy: Floor Shockwave (Pogo)</option>
-          <option value="6">Dummy: Runic Armor Guard</option>
-          <option value="7">Dummy: Mixed Free Spar</option>
-        </select>
-      </div>
-      <div class="nav-group">
-        <button id="btn-hitbox">HITBOXES [H]</button>
-        <button id="btn-slowmo">SLOW-MO 50% [T]</button>
-        <button id="btn-refill">REFILL HP/MANA</button>
-      </div>
-    </div>
-
-    <div class="canvas-frame">
+  <div id="game-shell">
+    <div id="viewport">
       <canvas id="game-canvas" tabindex="0"></canvas>
-    </div>
 
-    <footer class="controls-strip">
-      <span><b>A/D</b>Move</span>
-      <span><b>W/Space</b>Jump</span>
-      <span><b>J / Z</b>4-Hit Slash / Hold=Charge</span>
-      <span><b>W+J</b>Up-Slash</span>
-      <span><b>Air S+J</b>Pogo Bounce</span>
-      <span><b>K / X</b>Parry -> <b>J</b> Counter</span>
-      <span><b>L / C</b>Dash -> <b>J</b> Dash-Slash</span>
-      <span><b>I / V</b>Art (<b>W+I</b> Blink · <b>S+I</b> Ward)</span>
-      <span><b>U</b>Ultimate (75 Mana)</span>
-      <span><b>R</b>Retry</span>
-    </footer>
-  </main>
+      <!-- ANIMATED 1080p TITLE SCREEN MENU -->
+      <div class="overlay open" id="screen-title">
+        <div class="title-logo">ASHWARD</div>
+        <div class="title-sub">RUNIC PARRY BOSS RUSH</div>
+        <nav class="title-menu" aria-label="Main Menu">
+          <button class="menu-item primary" id="t-dojo">SANCTUARY DOJO <span class="sub">7 LESSONS</span></button>
+          <button class="menu-item crimson" id="t-rush">BOSS RUSH GAUNTLET <span class="sub">4 BOSSES</span></button>
+          <button class="menu-item" id="t-challengers">SELECT CHALLENGER <span class="sub">PRACTICE DUEL</span></button>
+          <button class="menu-item" id="t-controls">CONTROLS &amp; KEYBINDS <span class="sub">MOUSE / KB</span></button>
+          <button class="menu-item" id="t-settings">SETTINGS &amp; AUDIO <span class="sub">VOL / VIDEO</span></button>
+          <button class="menu-item" id="t-fullscreen">FULLSCREEN <span class="sub">16:9 HD</span></button>
+        </nav>
+        <div class="title-footer" id="boot-badge">INITIALIZING BLOOD WASM ENGINE…</div>
+      </div>
 
-  <div class="modal-backdrop" id="moves-modal" role="dialog" aria-modal="true" aria-label="Move List and Boss Guide">
-    <div class="modal">
-      <div class="modal-head">
-        <h2>SWORDSMAN MOVE LIST &amp; BOSS MASTERY GUIDE</h2>
-        <button id="modal-close">CLOSE [ESC]</button>
-      </div>
-      <div class="grid-2">
-        <div class="card">
-          <h3>BLADE ARTS &amp; COMBOS</h3>
-          <ul>
-            <li><b>J × 4 (4-Hit Combo):</b> Ends in a golden Runic Finisher that breaks armor &amp; fires a shock arc.</li>
-            <li><b>Hold J (0.3s) &amp; Release:</b> <b>Charged Rune Cleave</b> — massive posture + shatters Runic Armor.</li>
-            <li><b>W + J (Sky Cleave):</b> High vertical arc to punish hovering/airborne bosses.</li>
-            <li><b>Air S + J (Down-Thrust Pogo):</b> Bounce high off ground shockwaves or bosses; resets Air Dash!</li>
-            <li><b>Dash + J (Phantom Lunge):</b> Cancel Phase-Dash straight into a lunging slash.</li>
-            <li><b>Parry -&gt; J (Flash Counter):</b> After a Perfect Parry, tap J within 0.4s for a blazing counter-thrust!</li>
-          </ul>
+      <!-- IN-GAME ESC PAUSE & SUBMENU SYSTEM -->
+      <div class="overlay" id="screen-pause">
+        <div class="pause-box" id="pause-main">
+          <div class="pause-title">PAUSED</div>
+          <button class="menu-item primary" id="p-resume">RESUME <span class="sub">ESC</span></button>
+          <button class="menu-item" id="p-restart">RESTART ENCOUNTER <span class="sub">R</span></button>
+          <button class="menu-item primary" id="p-dojo">DOJO TRAINING <span class="sub">DRILLS</span></button>
+          <button class="menu-item" id="p-challengers">SELECT CHALLENGER <span class="sub">BOSSES / RUSH</span></button>
+          <button class="menu-item" id="p-moves">MOVE LIST &amp; COMBOS <span class="sub">TAB</span></button>
+          <button class="menu-item" id="p-controls">CONTROLS &amp; KEYBINDS <span class="sub">REBIND</span></button>
+          <button class="menu-item" id="p-settings">SETTINGS &amp; AUDIO <span class="sub">VOL / HITBOX</span></button>
+          <button class="menu-item crimson" id="p-title">RETURN TO TITLE <span class="sub">MENU</span></button>
         </div>
-        <div class="card">
-          <h3>PARRY &amp; ARCANE MAGIC</h3>
-          <ul>
-            <li><b>K (Perfect Parry — 14f + 6f Late Deflect):</b> Cancels any attack! Perfect parries reset cooldown, build huge posture, and reflect glowing projectiles. Late deflects still save your HP!</li>
-            <li><b>L (Phase-Dash):</b> Invulnerable dash through <b>CRIMSON (!)</b> attacks (which cannot be parried).</li>
-            <li><b>I (Arcane Crescent — 25 Mana):</b> Piercing wave that breaks Runic Armor.</li>
-            <li><b>W + I (Blink Strike — 25 Mana):</b> Teleport behind/above the boss with i-frames + descending strike.</li>
-            <li><b>S + I (Aegis Ward — 25 Mana):</b> Runic hex barrier that completely absorbs 1 hit (even Crimson!).</li>
-            <li><b>U or K+I (Astral Judgement — 75 Mana):</b> Invulnerable 3-hit constellation ultimate!</li>
-            <li><b>Staggered Boss + I/J:</b> <b>Runic Riposte</b> — 70 DMG + heals 1 HP + 30 Mana!</li>
-          </ul>
+
+        <!-- SUBMENU: CHALLENGER SELECT -->
+        <div class="sub-panel" id="sub-challengers">
+          <div class="sub-head">
+            <h2>SELECT CHALLENGER</h2>
+            <button class="g-btn" data-back>BACK [ESC]</button>
+          </div>
+          <div class="boss-grid">
+            <button class="boss-card" data-encounter="0,0">
+              <span class="num">CHALLENGER I  ·  CINDER FORGE</span>
+              <span class="name">VEYR, THE CINDER WARDEN</span>
+              <span class="desc">Master rhythm parrying, Flash Counters, Phase-Dashing Crimson Charges, and Pogo-bouncing magma waves.</span>
+            </button>
+            <button class="boss-card" data-encounter="1,0">
+              <span class="num">CHALLENGER II  ·  ASTRAL OBSERVATORY</span>
+              <span class="name">SERAPHINA, THE ASTRAL WEAVER</span>
+              <span class="desc">Master multi-orb Spell Reflection, reading violet Blink Runes, vertical Up-Slash, and Blink Strike gap-closing.</span>
+            </button>
+            <button class="boss-card" data-encounter="2,0">
+              <span class="num">CHALLENGER III  ·  STORM BASTION</span>
+              <span class="name">KALDOR, THE IRON JUGGERNAUT</span>
+              <span class="desc">Master shattering Runic Armor with Charged Cleaves &amp; Arcane Arts, pogoing seismic waves, and heavy punishes.</span>
+            </button>
+            <button class="boss-card" data-encounter="3,0">
+              <span class="num">CHALLENGER IV  ·  ECLIPSE THRONE</span>
+              <span class="name">MALAKOR, THE ECLIPSE SOVEREIGN</span>
+              <span class="desc">The final synthesis — chain-parry his musical 4-hit Eclipse Cadence, reflect spears, Dash+Pogo, and break Phase II Aegis.</span>
+            </button>
+          </div>
+          <div class="preset-row">
+            <button class="g-btn active" data-encounter="4,2">ENTER SANCTUARY DOJO</button>
+            <button class="g-btn" data-encounter="0,1">START FULL 4-BOSS RUSH GAUNTLET</button>
+          </div>
         </div>
-      </div>
-      <div class="card boss-list">
-        <h3>THE FOUR CHALLENGERS (ESCALATING MASTERY)</h3>
-        <ul>
-          <li><b>I. Veyr, the Cinder Warden:</b> Master <b>Rhythm Parrying + Flash Counter</b>, <b>Phase-Dash</b> through Crimson Charges, and <b>Jump / Down-Thrust Pogo</b> over magma floor shockwaves.</li>
-          <li><b>II. Seraphina, the Astral Weaver:</b> Master <b>Multi-Orb Spell Reflection</b>, reading visible violet <b>Blink Runes</b>, vertical <b>Up-Slash / Air Pogo</b>, and closing gaps with <b>Blink Strike (W+I)</b> during Starfall Pillars.</li>
-          <li><b>III. Kaldor, the Iron Juggernaut:</b> Master <b>Runic Armor Shattering</b> with Charged Cleaves / Arcane Arts / Flash Counters, bouncing over seismic waves, and punishing his stuck Meteor Hammer.</li>
-          <li><b>IV. Malakor, the Eclipse Sovereign:</b> The final synthesis — chain-parry his musical 4-hit Eclipse Cadence, reflect Void Crescents &amp; Star Spears, Dash+Pogo his Crimson Guillotine, and shatter his Phase II Eclipse Aegis!</li>
-        </ul>
+
+        <!-- SUBMENU: CONTROLS & KEYBINDS (MOUSE + KEYBOARD) -->
+        <div class="sub-panel" id="sub-controls">
+          <div class="sub-head">
+            <h2>CONTROLS &amp; KEYBINDS</h2>
+            <button class="g-btn" data-back>BACK [ESC]</button>
+          </div>
+          <div class="preset-row">
+            <span>PRESETS:</span>
+            <button class="g-btn sm" data-preset="mouse_wasd">Mouse + WASD (LMB Slash / RMB Parry)</button>
+            <button class="g-btn sm" data-preset="kb_jkl">Keyboard (WASD + JKL)</button>
+            <button class="g-btn sm" data-preset="kb_zxc">Keyboard (Arrows + ZXC)</button>
+          </div>
+          <div class="kb-head">
+            <span>ACTION</span>
+            <span>PRIMARY (CLICK TO REBIND)</span>
+            <span>SECONDARY (CLICK TO REBIND)</span>
+          </div>
+          <div class="kb-list" id="keybind-rows"></div>
+          <div style="font-size:12px;color:var(--muted);">Click any slot and press any keyboard key or mouse button (Left, Right, Middle, Side). Press ESC to cancel. Gamepad is always supported automatically.</div>
+        </div>
+
+        <!-- SUBMENU: DOJO TRAINING OPTIONS -->
+        <div class="sub-panel" id="sub-dojo">
+          <div class="sub-head">
+            <h2>DOJO TRAINING OPTIONS</h2>
+            <button class="g-btn" data-back>BACK [ESC]</button>
+          </div>
+          <div class="dojo-section-title">GUIDED MASTERY LESSONS (JUMP TO ANY DRILL)</div>
+          <div class="dojo-grid" id="dojo-lessons-grid"></div>
+          <div class="dojo-section-title">CUSTOM AUTOMATON BEHAVIOR</div>
+          <div class="dojo-grid">
+            <button class="g-btn sm" data-dummy="0">Guided Lesson Mode</button>
+            <button class="g-btn sm" data-dummy="1">Passive Combo Dummy</button>
+            <button class="g-btn sm" data-dummy="2">Repeat Gold Parry Strikes</button>
+            <button class="g-btn sm" data-dummy="3">Repeat Reflectable Arcane Orbs</button>
+            <button class="g-btn sm" data-dummy="4">Repeat Crimson Lunges (Dash)</button>
+            <button class="g-btn sm" data-dummy="5">Repeat Floor Shockwaves (Pogo)</button>
+            <button class="g-btn sm" data-dummy="6">Repeat Runic Armor Guard</button>
+            <button class="g-btn sm" data-dummy="7">Mixed Free Sparring</button>
+          </div>
+          <div class="preset-row">
+            <button class="g-btn" id="dojo-refill">REFILL SOUL &amp; FULL MANA</button>
+          </div>
+        </div>
+
+        <!-- SUBMENU: MOVE LIST -->
+        <div class="sub-panel" id="sub-moves">
+          <div class="sub-head">
+            <h2>MOVE LIST &amp; COMBAT ARTS</h2>
+            <button class="g-btn" data-back>BACK [ESC]</button>
+          </div>
+          <div id="moves-dynamic"></div>
+        </div>
+
+        <!-- SUBMENU: SETTINGS & AUDIO -->
+        <div class="sub-panel" id="sub-settings">
+          <div class="sub-head">
+            <h2>SETTINGS &amp; AUDIO</h2>
+            <button class="g-btn" data-back>BACK [ESC]</button>
+          </div>
+          <div class="set-grid">
+            <label class="slider-row">MASTER VOLUME <input type="range" id="set-master" min="0" max="100" value="78" /> <span id="val-master">78%</span></label>
+            <label class="slider-row">COMBAT SFX <input type="range" id="set-sfx" min="0" max="100" value="95" /> <span id="val-sfx">95%</span></label>
+            <label class="slider-row">MUSIC VOLUME <input type="range" id="set-music" min="0" max="100" value="34" /> <span id="val-music">34%</span></label>
+            <label class="slider-row">SCREEN SHAKE <input type="range" id="set-shake" min="0" max="100" value="100" /> <span id="val-shake">100%</span></label>
+          </div>
+          <div class="toggle-grid">
+            <button class="g-btn" id="tog-mute">ALL AUDIO: ON</button>
+            <button class="g-btn" id="tog-bgm">MUSIC: ON</button>
+            <button class="g-btn" id="tog-hitbox">HITBOX OVERLAY [H]: OFF</button>
+            <button class="g-btn" id="tog-slowmo">SLOW-MO 50% [T]: OFF</button>
+            <button class="g-btn" id="tog-fps">FPS COUNTER: OFF</button>
+            <button class="g-btn" id="tog-full">TOGGLE FULLSCREEN</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

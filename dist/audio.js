@@ -12,7 +12,9 @@ export class AshwardAudio {
     this.pinkBuf = null;
     this.muted = false;
     this.musicMuted = false;
-    this.volume = 0.72;
+    this.volume = 0.78;
+    this.sfxVol = 0.95;
+    this.musicVol = 0.34;
     this.currentTrack = -1;
     this.currentPhase = 1;
     this.musicTimer = null;
@@ -38,10 +40,10 @@ export class AshwardAudio {
       this.master.gain.value = this.muted ? 0 : this.volume;
 
       this.sfxBus = this.ctx.createGain();
-      this.sfxBus.gain.value = 0.95;
+      this.sfxBus.gain.value = this.sfxVol;
 
       this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.value = this.musicMuted ? 0 : 0.34;
+      this.musicBus.gain.value = this.musicMuted ? 0 : this.musicVol;
 
       // Synthetic dark stone cathedral reverb impulse
       this.reverb = this.ctx.createConvolver();
@@ -66,6 +68,27 @@ export class AshwardAudio {
     }
   }
 
+  setMasterVol(v) {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  setSfxVol(v) {
+    this.sfxVol = Math.max(0, Math.min(1, v));
+    if (this.sfxBus && this.ctx) {
+      this.sfxBus.gain.setTargetAtTime(this.sfxVol, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  setMusicVol(v) {
+    this.musicVol = Math.max(0, Math.min(1, v));
+    if (this.musicBus && this.ctx) {
+      this.musicBus.gain.setTargetAtTime(this.musicMuted ? 0 : this.musicVol, this.ctx.currentTime, 0.03);
+    }
+  }
+
   setMuted(m) {
     this.muted = m;
     if (this.master && this.ctx) {
@@ -76,8 +99,16 @@ export class AshwardAudio {
   setMusicMuted(m) {
     this.musicMuted = m;
     if (this.musicBus && this.ctx) {
-      this.musicBus.gain.setTargetAtTime(m ? 0 : 0.34, this.ctx.currentTime, 0.04);
+      this.musicBus.gain.setTargetAtTime(m ? 0 : this.musicVol, this.ctx.currentTime, 0.04);
     }
+  }
+
+  playUiClick(confirm = false) {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    this._steelRing(t, confirm ? 860 : 620, confirm ? 0.14 : 0.08, confirm ? 0.22 : 0.12, 0.8);
   }
 
   _makeNoise(secs, pink) {

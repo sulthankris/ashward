@@ -217,6 +217,23 @@ test "dojo 7-lesson path and dojo commands work cleanly" {
     assert g.dojo_behavior == DOJO_ARMOR && g.boss.armor == 2
 }
 
+test "4-hit ground combo chains cleanly into slash 4 finisher and completes dojo lesson 0" {
+    let g = new_game(BOSS_DOJO, 2)
+    g.player.x = 190 * SCALE
+    g.player.y = FLOOR_Y
+    g.boss.x = 218 * SCALE
+    g.boss.y = FLOOR_Y
+    assert g.tut_step == 0
+
+    // Tap Slash 4 times with normal rhythmic spacing (10 frames between taps)
+    for _tap in 0..4u64 {
+        step_game(mut g, IN_SLASH)
+        for _w in 0..11u64 { step_game(mut g, 0) }
+    }
+    for _w in 0..10u64 { step_game(mut g, 0) }
+    assert g.tut_step == 1
+}
+
 test "fuzz simulation maintains all invariants across all 4 bosses and dojo" (seed: u64, mut random: std.Tape) {
     let boss_id = random.pick(5).to_i32()
     let g = new_game(boss_id, 1)

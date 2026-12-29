@@ -7,14 +7,13 @@ const distDir = join(root, 'dist');
 
 mkdirSync(distDir, { recursive: true });
 
-// Remove legacy wasm2js artifacts if present
 for (const old of ['ashward.opt.wasm', 'ashward.wasm.js']) {
   const p = join(distDir, old);
   if (existsSync(p)) rmSync(p);
 }
 
-for (const file of ['index.html', 'game.js', 'renderer.js', 'audio.js']) {
+for (const file of ['index.html', 'game.js', 'renderer.js', 'sprites.js', 'input.js', 'audio.js']) {
   copyFileSync(join(webDir, file), join(distDir, file));
 }
 
-console.log('Assembled static browser bundle in dist/');
+console.log('Assembled 1080p HD-2D Ashward static bundle in dist/');
