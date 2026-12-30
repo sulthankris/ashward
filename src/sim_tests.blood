@@ -279,6 +279,36 @@ test "retrying a seen boss auto-skips intro and increments attempts" {
     assert g.mode == MODE_PLAYING && g.mode_timer == 0 && g.attempts == 2
 }
 
+test "perfect parry stacks internal wound and flash counter detonates it" {
+    let g = new_game(BOSS_VEYR, 0)
+    g.mode = MODE_PLAYING
+    g.player.x = 120 * SCALE
+    g.player.y = FLOOR_Y
+    g.boss.x = 152 * SCALE
+    g.boss.y = FLOOR_Y
+    g.boss.facing = -1
+    g.boss.state = B_ATTACK_PARRY
+    g.boss.hb_kind = 1
+    g.boss.hb_x = 100 * SCALE
+    g.boss.hb_y = FLOOR_Y - 32 * SCALE
+    g.boss.hb_w = 56 * SCALE
+    g.boss.hb_h = 34 * SCALE
+    g.boss.attack_weight = 28
+    g.boss.hit_done = false
+
+    step_game(mut g, IN_PARRY)
+    assert g.boss.internal_dmg == 14
+    let hp_after_parry = g.boss.hp
+
+    // Wait hitstop, then Flash Counter -> detonates 14 internal wound + 28 base = 42 dmg!
+    for _i in 0..8u64 { step_game(mut g, 0) }
+    step_game(mut g, IN_SLASH)
+    for _i in 0..5u64 { step_game(mut g, 0) }
+    assert g.boss.internal_dmg == 0
+    assert g.boss.hp == hp_after_parry - 42
+    assert g.feedback_kind == FB_DETONATE
+}
+
 test "fuzz simulation maintains all invariants across all 4 bosses and dojo" (seed: u64, mut random: std.Tape) {
     let boss_id = random.pick(5).to_i32()
     let g = new_game(boss_id, 1)

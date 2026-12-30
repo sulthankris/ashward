@@ -179,7 +179,17 @@ export class AshwardAudio {
     return ws;
   }
 
-  _noiseBurst(t, dur, filterType, fStart, fEnd, q, gainPeak, pink = false) {
+  _getDest(pan = 0) {
+    if (Math.abs(pan) > 0.04 && typeof this.ctx.createStereoPanner === 'function') {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = Math.max(-0.7, Math.min(0.7, pan));
+      p.connect(this.sfxBus);
+      return p;
+    }
+    return this.sfxBus;
+  }
+
+  _noiseBurst(t, dur, filterType, fStart, fEnd, q, gainPeak, pink = false, dest = this.sfxBus) {
     const src = this.ctx.createBufferSource();
     src.buffer = pink ? this.pinkBuf : this.noiseBuf;
     const filt = this.ctx.createBiquadFilter();
@@ -193,12 +203,12 @@ export class AshwardAudio {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(filt);
     filt.connect(g);
-    g.connect(this.sfxBus);
+    g.connect(dest);
     src.start(t, Math.random() * 0.4);
     src.stop(t + dur + 0.02);
   }
 
-  _subDrop(t, fStart, fEnd, dur, gainPeak, crunch = false) {
+  _subDrop(t, fStart, fEnd, dur, gainPeak, crunch = false, dest = this.sfxBus) {
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(fStart, t);
@@ -213,13 +223,13 @@ export class AshwardAudio {
     } else {
       osc.connect(g);
     }
-    g.connect(this.sfxBus);
+    g.connect(dest);
     osc.start(t);
     osc.stop(t + dur + 0.02);
   }
 
   // Metallic forged-steel resonance using inharmonic modal ratios (Sekiro clang/shing!)
-  _steelRing(t, baseFreq, dur, gainPeak, brightness = 1.0) {
+  _steelRing(t, baseFreq, dur, gainPeak, brightness = 1.0, dest = this.sfxBus) {
     const ratios = [1.0, 2.756, 5.404, 8.93];
     const weights = [0.55, 0.36 * brightness, 0.24 * brightness, 0.14 * brightness];
     for (let i = 0; i < ratios.length; i++) {
@@ -235,57 +245,66 @@ export class AshwardAudio {
       g.gain.linearRampToValueAtTime(gainPeak * weights[i], t + 0.002);
       g.gain.exponentialRampToValueAtTime(0.0001, t + d);
       osc.connect(g);
-      g.connect(this.sfxBus);
+      g.connect(dest);
       osc.start(t);
       osc.stop(t + d + 0.02);
     }
   }
 
-  // Play all active SFX bits emitted by Blood simulation this tick
-  playMask(mask, parryPitch = 1, comboStep = 0) {
+  // Play all active SFX bits emitted by Blood simulation this tick (with spatial stereo panning!)
+  playMask(mask, parryPitch = 1, comboStep = 0, panX = 0) {
     if (!mask || this.muted) return;
     this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
     const jitter = 0.95 + Math.random() * 0.1;
+    const dest = this._getDest(panX);
 
-    // Duck music briefly on major parry/break/shatter/riposte/ultimate moments!
-    if (mask & (4 | 8 | 16 | 131072 | 524288)) {
-      this.duckMusic((mask & (16 | 524288)) ? 0.45 : 0.22);
+    // Duck music briefly on major parry/break/shatter/detonate/riposte/ultimate moments!
+    if (mask & (4 | 8 | 16 | 131072 | 524288 | 2097152)) {
+      this.duckMusic((mask & (16 | 524288 | 2097152)) ? 0.42 : 0.22);
     }
 
     // 1: SLASH — crisp blade air-slice with subtle anti-fatigue pitch variance
     if (mask & 1) {
       const pitchShift = (1 + (comboStep % 4) * 0.11) * jitter;
-      this._noiseBurst(t, 0.095, 'bandpass', 2400 * pitchShift, 620 * pitchShift, 2.2, 0.34, true);
-      this._noiseBurst(t, 0.06, 'highpass', 3800 * pitchShift, 1800, 1.2, 0.16, false);
+      this._noiseBurst(t, 0.095, 'bandpass', 2400 * pitchShift, 620 * pitchShift, 2.2, 0.34, true, dest);
+      this._noiseBurst(t, 0.06, 'highpass', 3800 * pitchShift, 1800, 1.2, 0.16, false, dest);
     }
     // 2: HIT — Dead Cells crunchy meaty slash impact
     if (mask & 2) {
-      this._subDrop(t, 165 * jitter, 46, 0.11, 0.48, true);
-      this._noiseBurst(t, 0.07, 'bandpass', 1900 * jitter, 420, 1.5, 0.42, false);
-      this._steelRing(t, 520 * jitter, 0.11, 0.14, 0.7);
+      this._subDrop(t, 165 * jitter, 46, 0.11, 0.48, true, dest);
+      this._noiseBurst(t, 0.07, 'bandpass', 1900 * jitter, 420, 1.5, 0.42, false, dest);
+      this._steelRing(t, 520 * jitter, 0.11, 0.14, 0.7, dest);
     }
     // 4: PERFECT PARRY — iconic Sekiro SHING! climbs in pitch with streak
     if (mask & 4) {
       const semi = Math.min(10, Math.max(1, parryPitch)) - 1;
       const mult = Math.pow(2, semi / 12);
-      this._subDrop(t, 130, 36, 0.14, 0.55, true);
-      this._steelRing(t, 760 * mult, 0.42, 0.52, 1.25);
-      this._steelRing(t + 0.006, 1140 * mult, 0.34, 0.32, 1.1);
-      this._noiseBurst(t, 0.055, 'bandpass', 5200 * mult, 2600, 3.8, 0.46, false);
+      this._subDrop(t, 130, 36, 0.14, 0.55, true, dest);
+      this._steelRing(t, 760 * mult, 0.42, 0.52, 1.25, dest);
+      this._steelRing(t + 0.006, 1140 * mult, 0.34, 0.32, 1.1, dest);
+      this._noiseBurst(t, 0.055, 'bandpass', 5200 * mult, 2600, 3.8, 0.46, false, dest);
     }
     // 16384: LATE DEFLECT — heavier, duller iron clank (distinct from Perfect!)
     if (mask & 16384) {
-      this._subDrop(t, 110, 42, 0.12, 0.42, true);
-      this._steelRing(t, 340, 0.22, 0.36, 0.5);
-      this._noiseBurst(t, 0.06, 'bandpass', 1200, 500, 2.4, 0.32, true);
+      this._subDrop(t, 110, 42, 0.12, 0.42, true, dest);
+      this._steelRing(t, 340, 0.22, 0.36, 0.5, dest);
+      this._noiseBurst(t, 0.06, 'bandpass', 1200, 500, 2.4, 0.32, true, dest);
     }
     // 32768: HEAVY HIT (Flash Counter / Charged Cleave / Finisher)
     if (mask & 32768) {
-      this._subDrop(t, 140, 30, 0.22, 0.68, true);
-      this._noiseBurst(t, 0.12, 'bandpass', 2400, 320, 1.3, 0.55, false);
-      this._steelRing(t, 640, 0.28, 0.36, 1.0);
+      this._subDrop(t, 140, 30, 0.22, 0.68, true, dest);
+      this._noiseBurst(t, 0.12, 'bandpass', 2400, 320, 1.3, 0.55, false, dest);
+      this._steelRing(t, 640, 0.28, 0.36, 1.0, dest);
+    }
+    // 2097152: INTERNAL WOUND DETONATION — fiery crystalline talisman cash-in!
+    if (mask & 2097152) {
+      this._subDrop(t, 155, 24, 0.38, 0.78, true, dest);
+      this._steelRing(t, 1040, 0.46, 0.44, 1.3, dest);
+      this._steelRing(t + 0.035, 1560, 0.38, 0.34, 1.25, dest);
+      this._noiseBurst(t, 0.18, 'bandpass', 3600, 420, 1.4, 0.54, false, dest);
+      this._chord(t + 0.015, [293.66, 440, 587.33], 0.45, 0.16, 'triangle', dest);
     }
     // 65536: POGO BOUNCE — snappy metallic spring ping!
     if (mask & 65536) {
@@ -297,37 +316,37 @@ export class AshwardAudio {
       g.gain.setValueAtTime(0.32, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
       osc.connect(g);
-      g.connect(this.sfxBus);
+      g.connect(dest);
       osc.start(t);
       osc.stop(t + 0.13);
-      this._steelRing(t, 880, 0.16, 0.24, 0.9);
+      this._steelRing(t, 880, 0.16, 0.24, 0.9, dest);
     }
     // 131072: ARMOR SHATTER — heavy iron/stone crack + deep boom
     if (mask & 131072) {
-      this._subDrop(t, 120, 26, 0.34, 0.72, true);
-      this._noiseBurst(t, 0.18, 'bandpass', 1600, 220, 1.0, 0.55, false);
-      this._steelRing(t, 440, 0.48, 0.46, 1.1);
-      this._steelRing(t + 0.04, 880, 0.36, 0.32, 1.2);
+      this._subDrop(t, 120, 26, 0.34, 0.72, true, dest);
+      this._noiseBurst(t, 0.18, 'bandpass', 1600, 220, 1.0, 0.55, false, dest);
+      this._steelRing(t, 440, 0.48, 0.46, 1.1, dest);
+      this._steelRing(t + 0.04, 880, 0.36, 0.32, 1.2, dest);
     }
     // 8: POSTURE BREAK — thunderous shatter + resonant bell
     if (mask & 8) {
-      this._subDrop(t, 115, 24, 0.42, 0.76, true);
-      this._steelRing(t, 510, 0.65, 0.54, 1.3);
-      this._steelRing(t + 0.03, 765, 0.55, 0.42, 1.2);
-      this._noiseBurst(t, 0.2, 'highpass', 2200, 700, 1.1, 0.48, false);
+      this._subDrop(t, 115, 24, 0.42, 0.76, true, dest);
+      this._steelRing(t, 510, 0.65, 0.54, 1.3, dest);
+      this._steelRing(t + 0.03, 765, 0.55, 0.42, 1.2, dest);
+      this._noiseBurst(t, 0.2, 'highpass', 2200, 700, 1.1, 0.48, false, dest);
     }
     // 16: RUNIC RIPOSTE — dramatic cleave + dark cathedral chord
     if (mask & 16) {
-      this._subDrop(t, 135, 22, 0.52, 0.82, true);
-      this._noiseBurst(t, 0.18, 'bandpass', 3400, 380, 1.4, 0.62, false);
-      this._steelRing(t, 660, 0.65, 0.56, 1.3);
-      this._chord(t + 0.02, [146.83, 220.0, 293.66, 440.0], 0.65, 0.24, 'sawtooth');
+      this._subDrop(t, 135, 22, 0.52, 0.82, true, dest);
+      this._noiseBurst(t, 0.18, 'bandpass', 3400, 380, 1.4, 0.62, false, dest);
+      this._steelRing(t, 660, 0.65, 0.56, 1.3, dest);
+      this._chord(t + 0.02, [146.83, 220.0, 293.66, 440.0], 0.65, 0.24, 'sawtooth', dest);
     }
     // 524288: ULTIMATE (ASTRAL JUDGEMENT)
     if (mask & 524288) {
-      this._subDrop(t, 180, 26, 0.55, 0.8, true);
-      this._chord(t, [146.83, 220.0, 349.23, 587.33], 0.85, 0.28, 'sawtooth');
-      this._steelRing(t + 0.04, 920, 0.65, 0.48, 1.35);
+      this._subDrop(t, 180, 26, 0.55, 0.8, true, dest);
+      this._chord(t, [146.83, 220.0, 349.23, 587.33], 0.85, 0.28, 'sawtooth', dest);
+      this._steelRing(t + 0.04, 920, 0.65, 0.48, 1.35, dest);
     }
     // 32: CRIMSON PERILOUS WARNING — unmistakable horn + sharp danger ping!
     if (mask & 32) {
@@ -346,38 +365,37 @@ export class AshwardAudio {
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
       osc.connect(filt);
       filt.connect(g);
-      g.connect(this.sfxBus);
+      g.connect(dest);
       osc.start(t);
       osc.stop(t + 0.3);
-      // High warning glint ping
-      this._steelRing(t, 1520, 0.18, 0.24, 1.0);
+      this._steelRing(t, 1520, 0.18, 0.24, 1.0, dest);
     }
     // 64: HURT
     if (mask & 64) {
-      this._subDrop(t, 120, 36, 0.2, 0.62, true);
-      this._noiseBurst(t, 0.14, 'lowpass', 900, 180, 1.2, 0.5, true);
+      this._subDrop(t, 120, 36, 0.2, 0.62, true, dest);
+      this._noiseBurst(t, 0.14, 'lowpass', 900, 180, 1.2, 0.5, true, dest);
     }
     // 8192: GUARD CRUSH
     if (mask & 8192) {
-      this._subDrop(t, 92, 24, 0.3, 0.68, true);
-      this._steelRing(t, 220, 0.35, 0.44, 0.6);
+      this._subDrop(t, 92, 24, 0.3, 0.68, true, dest);
+      this._steelRing(t, 220, 0.35, 0.44, 0.6, dest);
     }
     // 128: DASH — tight air whoosh
     if (mask & 128) {
-      this._noiseBurst(t, 0.11, 'bandpass', 950, 2600, 1.8, 0.3, true);
+      this._noiseBurst(t, 0.11, 'bandpass', 950, 2600, 1.8, 0.3, true, dest);
     }
     // 256: CAST ARCANE CRESCENT
     if (mask & 256) {
-      this._noiseBurst(t, 0.16, 'bandpass', 1800, 4200, 3.0, 0.26, true);
-      this._chord(t, [440, 659.25, 880], 0.22, 0.16, 'triangle');
+      this._noiseBurst(t, 0.16, 'bandpass', 1800, 4200, 3.0, 0.26, true, dest);
+      this._chord(t, [440, 659.25, 880], 0.22, 0.16, 'triangle', dest);
     }
     // 512: REFLECT — crystalline arcane chime!
     if (mask & 512) {
-      this._chord(t, [587.33, 880, 1174.66], 0.36, 0.22, 'sine');
+      this._chord(t, [587.33, 880, 1174.66], 0.36, 0.22, 'sine', dest);
     }
     // 262144: AEGIS WARD
     if (mask & 262144) {
-      this._chord(t, [293.66, 440, 587.33, 739.99], 0.4, 0.18, 'triangle');
+      this._chord(t, [293.66, 440, 587.33, 739.99], 0.4, 0.18, 'triangle', dest);
     }
     // 1048576: BLINK STRIKE
     if (mask & 1048576) {
@@ -389,34 +407,34 @@ export class AshwardAudio {
       g.gain.setValueAtTime(0.28, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
       osc.connect(g);
-      g.connect(this.sfxBus);
+      g.connect(dest);
       osc.start(t);
       osc.stop(t + 0.13);
-      this._noiseBurst(t, 0.1, 'bandpass', 3200, 900, 2.5, 0.24, true);
+      this._noiseBurst(t, 0.1, 'bandpass', 3200, 900, 2.5, 0.24, true, dest);
     }
     // 1024: PHASE 2 TRANSITION
     if (mask & 1024) {
-      this._subDrop(t, 110, 24, 0.6, 0.72, true);
-      this._chord(t, [110, 164.81, 220, 261.63], 0.85, 0.24, 'sawtooth');
+      this._subDrop(t, 110, 24, 0.6, 0.72, true, dest);
+      this._chord(t, [110, 164.81, 220, 261.63], 0.85, 0.24, 'sawtooth', dest);
     }
     // 2048: JUMP
     if (mask & 2048) {
-      this._noiseBurst(t, 0.065, 'bandpass', 520, 1450, 1.4, 0.18, true);
+      this._noiseBurst(t, 0.065, 'bandpass', 520, 1450, 1.4, 0.18, true, dest);
     }
     // 4096: BOSS DIE
     if (mask & 4096) {
-      this._subDrop(t, 130, 20, 0.85, 0.82, true);
-      this._steelRing(t, 380, 1.1, 0.5, 1.1);
-      this._chord(t + 0.05, [146.83, 220, 293.66, 369.99, 587.33], 1.2, 0.26, 'sawtooth');
+      this._subDrop(t, 130, 20, 0.85, 0.82, true, dest);
+      this._steelRing(t, 380, 1.1, 0.5, 1.1, dest);
+      this._chord(t + 0.05, [146.83, 220, 293.66, 369.99, 587.33], 1.2, 0.26, 'sawtooth', dest);
     }
   }
 
-  _chord(t, freqs, dur, gainEach, type) {
+  _chord(t, freqs, dur, gainEach, type, dest = this.sfxBus) {
     const filt = this.ctx.createBiquadFilter();
     filt.type = 'lowpass';
     filt.frequency.setValueAtTime(2200, t);
     filt.frequency.exponentialRampToValueAtTime(480, t + dur);
-    filt.connect(this.sfxBus);
+    filt.connect(dest);
     for (const f of freqs) {
       const osc = this.ctx.createOscillator();
       osc.type = type;
@@ -435,7 +453,7 @@ export class AshwardAudio {
   // ---- PROCEDURAL ADAPTIVE MUSIC SCHEDULER ----
   setTrack(bossIndex, phase = 1) {
     this.currentPhase = phase;
-    if (this.currentTrack === bossIndex) return;
+    if (this.currentTrack === bossIndex && this.musicTimer) return;
     this.currentTrack = bossIndex;
     this.stepIdx = 0;
     if (this.musicTimer) clearInterval(this.musicTimer);
@@ -475,6 +493,27 @@ export class AshwardAudio {
     osc.stop(t + dur + 0.04);
   }
 
+  // Warm atmospheric string/choir pad swells so arenas feel full & orchestral
+  _playMusicPad(t, midis, dur, gainEach, cutoff = 680) {
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(cutoff, t);
+    filt.connect(this.musicBus);
+    for (const m of midis) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(this._midiToHz(m), t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(gainEach, t + Math.min(0.28, dur * 0.35));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g);
+      g.connect(filt);
+      osc.start(t);
+      osc.stop(t + dur + 0.06);
+    }
+  }
+
   _playMusicDrum(t, kind) {
     if (kind === 'kick') {
       const osc = this.ctx.createOscillator();
@@ -512,26 +551,33 @@ export class AshwardAudio {
     const tr = this.currentTrack;
     const p2 = this.currentPhase >= 2;
 
-    // Step duration (16th notes or 8th notes depending on track)
-    const bpm = tr === 4 ? 86 : tr === 0 ? (p2 ? 142 : 130) : tr === 1 ? (p2 ? 128 : 116) : tr === 2 ? (p2 ? 114 : 104) : (p2 ? 152 : 138);
-    const stepDur = 60 / bpm / 2; // 8th-note grid
+    const bpm = tr === -2 ? 66 : tr === 4 ? 86 : tr === 0 ? (p2 ? 142 : 130) : tr === 1 ? (p2 ? 128 : 116) : tr === 2 ? (p2 ? 114 : 104) : (p2 ? 152 : 138);
+    const stepDur = 60 / bpm / 2;
 
     while (this.nextNoteTime < this.ctx.currentTime + lookahead) {
       const t = this.nextNoteTime;
       const s = this.stepIdx;
 
-      if (tr === 4) {
-        // DOJO: Calm Japanese Yo/Hirajoshi pentatonic koto + soft drone
+      if (tr === -2) {
+        // TITLE SCREEN: Sparse haunting Eclipse Cathedral ambient bells + warm drone pad
+        const bells = [74, 0, 0, 69, 0, 0, 65, 0, 69, 0, 0, 62, 0, 0, 0, 0];
+        if (bells[s % 16]) this._playMusicVoice(t, bells[s % 16], 1.8, 'sine', 0.12, 1600);
+        if (s % 16 === 0) this._playMusicPad(t, [38, 50, 57, 62], stepDur * 15, 0.08, 480);
+        if (s % 16 === 8) this._playMusicPad(t, [34, 46, 53, 57], stepDur * 7.5, 0.07, 460);
+      } else if (tr === 4) {
+        // DOJO: Calm Japanese Yo/Hirajoshi pentatonic koto + soft atmospheric drone
         const koto = [62, 0, 64, 67, 0, 69, 67, 0, 74, 0, 69, 67, 64, 0, 62, 0];
         const note = koto[s % 16];
         if (note) this._playMusicVoice(t, note, 0.55, 'triangle', 0.22, 1800);
-        if (s % 16 === 0) this._playMusicVoice(t, 38, 2.2, 'sine', 0.26, 420);
-        if (s % 16 === 8) this._playMusicVoice(t, 45, 1.8, 'sine', 0.2, 420);
+        if (s % 16 === 0) this._playMusicPad(t, [38, 50, 57], 2.6, 0.11, 520);
+        if (s % 16 === 8) this._playMusicPad(t, [45, 52, 57], 2.2, 0.09, 520);
       } else if (tr === 0) {
-        // VEYR: Cinder Forge — driving D Dorian bass + taiko drums + brass stabs
+        // VEYR: Cinder Forge — driving D Dorian bass + taiko drums + brass stabs + warm pad
         const bass = [38, 38, 45, 38, 41, 38, 43, 41, 38, 38, 45, 48, 43, 41, 40, 38];
         const lead = [62, 0, 65, 69, 0, 67, 65, 62, 64, 0, 69, 72, 69, 0, 67, 65];
         this._playMusicVoice(t, bass[s % 16], stepDur * 0.9, 'sawtooth', 0.24, p2 ? 950 : 680);
+        if (s % 16 === 0) this._playMusicPad(t, [50, 57, 62], stepDur * 7.8, 0.08, p2 ? 920 : 640);
+        if (s % 16 === 8) this._playMusicPad(t, [48, 55, 60], stepDur * 7.8, 0.08, p2 ? 920 : 640);
         if (s % 4 === 0 || (p2 && s % 4 === 3)) this._playMusicDrum(t, 'kick');
         if (s % 4 === 2) this._playMusicDrum(t, 'snare');
         if (p2) this._playMusicDrum(t, 'hat');
@@ -539,28 +585,34 @@ export class AshwardAudio {
           this._playMusicVoice(t, lead[s % 16], stepDur * 1.4, 'square', 0.12, 1600);
         }
       } else if (tr === 1) {
-        // SERAPHINA: Astral 6/8 Waltz — shimmering harp arpeggios + mystic pad
+        // SERAPHINA: Astral 6/8 Waltz — shimmering harp arpeggios + lush mystic string pad
         const arp = [57, 64, 69, 72, 69, 64, 55, 62, 67, 71, 67, 62, 53, 60, 65, 69, 65, 60, 52, 59, 64, 68, 64, 59];
         const bass = [45, 0, 0, 0, 0, 0, 43, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 40, 0, 0, 0, 0, 0];
         this._playMusicVoice(t, arp[s % 24], stepDur * 1.8, 'triangle', 0.2, 2400);
-        if (bass[s % 24]) this._playMusicVoice(t, bass[s % 24], stepDur * 5.2, 'sawtooth', 0.2, 560);
+        if (bass[s % 24]) {
+          this._playMusicVoice(t, bass[s % 24], stepDur * 5.2, 'sawtooth', 0.2, 560);
+          this._playMusicPad(t, [bass[s % 24] + 12, bass[s % 24] + 19], stepDur * 5.8, 0.08, 760);
+        }
         if (s % 6 === 0) this._playMusicDrum(t, 'kick');
         if (p2 && (s % 6 === 3 || s % 6 === 5)) this._playMusicDrum(t, 'hat');
         if (p2 && s % 6 === 0) this._playMusicVoice(t, arp[s % 24] + 12, stepDur * 2.2, 'sine', 0.14, 2800);
       } else if (tr === 2) {
-        // KALDOR: Iron Juggernaut — heavy slow march + anvil hits + low brass
+        // KALDOR: Iron Juggernaut — heavy slow march + low brass + ominous storm pad
         const bass = [36, 0, 36, 39, 36, 0, 43, 42, 36, 0, 36, 39, 41, 39, 36, 34];
         const brass = [48, 0, 0, 0, 51, 0, 0, 0, 55, 0, 54, 0, 51, 0, 48, 0];
         if (bass[s % 16]) this._playMusicVoice(t, bass[s % 16], stepDur * 1.2, 'sawtooth', 0.28, 520);
         if (brass[s % 16]) this._playMusicVoice(t, brass[s % 16], stepDur * 2.4, 'sawtooth', 0.16, 980);
+        if (s % 16 === 0) this._playMusicPad(t, [48, 51, 55], stepDur * 14, 0.09, 540);
         if (s % 4 === 0) this._playMusicDrum(t, 'kick');
         if (s % 8 === 4) this._playMusicDrum(t, 'snare');
         if (p2 && s % 4 === 2) this._playMusicDrum(t, 'kick');
       } else {
-        // MALAKOR: Eclipse Sovereign — high-intensity harmonic minor gothic climax!
+        // MALAKOR: Eclipse Sovereign — high-intensity harmonic minor gothic climax + choir pad!
         const bass = [40, 40, 47, 40, 48, 47, 45, 43, 40, 40, 47, 51, 52, 47, 45, 43];
         const lead = [64, 67, 71, 76, 75, 71, 67, 64, 67, 71, 76, 79, 75, 71, 69, 67];
         this._playMusicVoice(t, bass[s % 16], stepDur * 0.85, 'sawtooth', 0.26, p2 ? 1200 : 820);
+        if (s % 16 === 0) this._playMusicPad(t, [52, 55, 59, 64], stepDur * 7.8, 0.09, p2 ? 1050 : 720);
+        if (s % 16 === 8) this._playMusicPad(t, [47, 54, 59, 63], stepDur * 7.8, 0.09, p2 ? 1050 : 720);
         if (s % 2 === 0 || p2) this._playMusicVoice(t, lead[s % 16], stepDur * 1.1, 'square', p2 ? 0.15 : 0.11, 2100);
         if (s % 4 === 0 || s % 4 === 3) this._playMusicDrum(t, 'kick');
         if (s % 4 === 2) this._playMusicDrum(t, 'snare');

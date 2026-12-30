@@ -286,6 +286,34 @@
       border-top: 1px solid var(--hairline);
     }
     .detail-focus b { color: var(--gold-hi); font-weight: 600; }
+    .detail-record {
+      font-size: clamp(11px, 0.92vw, 13px);
+      letter-spacing: 0.08em;
+      color: rgba(250, 226, 156, 0.86);
+      padding-top: 6px;
+      border-top: 1px solid var(--hairline);
+    }
+    .detail-record.empty { color: rgba(143, 138, 130, 0.62); }
+
+    /* Frameless Victory / Defeat Interactive Actions Strip */
+    #result-actions {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 63%;
+      display: none;
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(16px, 2.6vw, 42px);
+      z-index: 18;
+      pointer-events: auto;
+    }
+    #result-actions.open { display: flex; }
+    #result-actions .nav-link {
+      padding: 8px 18px 8px 24px;
+      font-size: clamp(14px, 1.35vw, 21px);
+    }
 
     /* Engraved Keybind Table */
     .preset-strip {
@@ -493,6 +521,7 @@
               <div class="detail-name" id="cd-name">Veyr, the Cinder Warden</div>
               <div class="detail-desc" id="cd-desc">A furnace-hearted knight swinging heavy two- and three-beat forge cadences. Clean deflects open instant Flash Counters, while crimson charges demand a Phase-Dash through his blade.</div>
               <div class="detail-focus" id="cd-focus"><b>Mastery Focus:</b> Rhythm Deflects, Flash Counter, Phase-Dash, and Down-Thrust Pogo over magma waves.</div>
+              <div class="detail-record empty" id="cd-record">Personal Best: Undefeated</div>
             </div>
           </div>
         </div>
@@ -594,6 +623,14 @@
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- FRAMELESS VICTORY / DEFEAT ACTION LINKS -->
+      <div id="result-actions" aria-label="Encounter Results Actions">
+        <button class="nav-link" id="res-retry">Instant Retry <span class="hint">R</span></button>
+        <button class="nav-link" id="res-next">Next Challenger</button>
+        <button class="nav-link" id="res-challengers">Challengers</button>
+        <button class="nav-link" id="res-title">Title Screen</button>
       </div>
     </div>
   </div>

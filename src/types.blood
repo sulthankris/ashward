@@ -123,6 +123,7 @@ pub const DMG_POGO: i32 = 9
 pub const DMG_ARMOR_BREAK: i32 = 10
 pub const DMG_WARD: i32 = 11
 pub const DMG_HEAVY: i32 = 12
+pub const DMG_DETONATE: i32 = 13
 
 // Timing / skill feedback badges
 pub const FB_NONE: i32 = 0
@@ -135,6 +136,7 @@ pub const FB_ARMOR_BREAK: i32 = 6
 pub const FB_REFLECT: i32 = 7
 pub const FB_PHASE_DASH: i32 = 8
 pub const FB_WARD_BLOCK: i32 = 9
+pub const FB_DETONATE: i32 = 10
 
 // Flash types
 pub const FLASH_NONE: i32 = 0
@@ -168,6 +170,7 @@ pub const SFX_ARMOR_BREAK: i32 = 131072
 pub const SFX_WARD: i32 = 262144
 pub const SFX_ULT: i32 = 524288
 pub const SFX_BLINK: i32 = 1048576
+pub const SFX_DETONATE: i32 = 2097152
 
 // Dojo training dummy behaviors
 pub const DOJO_GUIDED: i32 = 0
@@ -244,6 +247,8 @@ pub struct Boss {
     pub posture: i32 = 0
     pub max_posture: i32 = 100
     pub posture_hold: i32 = 0
+    pub internal_dmg: i32 = 0
+    pub internal_hold: i32 = 0
     pub armor: i32 = 0
     pub phase: i32 = 1
     pub hurt_flash: i32 = 0

@@ -1033,11 +1033,16 @@ pub fn step_boss(mut g: Game) {
     g.boss.state_t += 1
     boss_clear_hitbox(mut g)
 
-    // Gentle posture decay after 2.6s without pressure
+    // Gentle posture & internal wound decay after grace hold
     if g.boss.posture_hold > 0 {
         g.boss.posture_hold -= 1
     } else if g.boss.state != B_STAGGERED && g.boss.posture > 0 && g.tick % 4 == 0 {
         g.boss.posture -= 1
+    }
+    if g.boss.internal_hold > 0 {
+        g.boss.internal_hold -= 1
+    } else if g.boss.internal_dmg > 0 && g.tick % 6 == 0 {
+        g.boss.internal_dmg -= 1
     }
 
     let st = g.boss.state

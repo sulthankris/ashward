@@ -228,13 +228,36 @@ priv fn apply_player_hit_to_boss(
         }
     }
 
-    record_combo_hit(mut g, dmg)
-    emit_sfx(mut g, if is_heavy { SFX_HEAVY_HIT } else { SFX_HIT })
-    add_shake(mut g, if is_heavy { 6 } else { 3 })
-    spawn_burst(mut g, if is_heavy { VFX_PARRY_GOLD } else { VFX_SLASH_CYAN }, hx, hy, if is_heavy { 8 } else { 5 }, if is_heavy { 46 } else { 36 }, 14)
-    spawn_dmgnum(mut g, hx, hy - 10 * SCALE, dmg, dmg_kind)
-    boss_damage(mut g, dmg, pdmg, hx, hy, false)
-    g.hitstop = if is_heavy { 5 } else { 2 }
+    // Detonate Nine Sols-style Internal Damage on heavy/magic cash-in strikes!
+    let det_bonus: i32 = if armor_breaker && g.boss.internal_dmg > 0 {
+        let d = g.boss.internal_dmg
+        g.boss.internal_dmg = 0
+        g.boss.internal_hold = 0
+        d
+    } else {
+        0
+    }
+    let final_dmg = dmg + det_bonus
+    let final_pdmg = pdmg + det_bonus / 2
+
+    record_combo_hit(mut g, final_dmg)
+    if det_bonus > 0 {
+        emit_sfx(mut g, SFX_DETONATE | SFX_HEAVY_HIT)
+        add_shake(mut g, 8)
+        add_flash(mut g, FLASH_PARRY, 7)
+        spawn_burst(mut g, VFX_SHATTER, hx, hy, 10, 56, 20)
+        spawn_dmgnum(mut g, hx, hy - 14 * SCALE, final_dmg, DMG_DETONATE)
+        set_feedback(mut g, FB_DETONATE, det_bonus)
+        boss_damage(mut g, final_dmg, final_pdmg, hx, hy, false)
+        g.hitstop = 6
+    } else {
+        emit_sfx(mut g, if is_heavy { SFX_HEAVY_HIT } else { SFX_HIT })
+        add_shake(mut g, if is_heavy { 6 } else { 3 })
+        spawn_burst(mut g, if is_heavy { VFX_PARRY_GOLD } else { VFX_SLASH_CYAN }, hx, hy, if is_heavy { 8 } else { 5 }, if is_heavy { 46 } else { 36 }, 14)
+        spawn_dmgnum(mut g, hx, hy - 10 * SCALE, dmg, dmg_kind)
+        boss_damage(mut g, dmg, pdmg, hx, hy, false)
+        g.hitstop = if is_heavy { 5 } else { 2 }
+    }
 }
 
 priv fn trigger_riposte(mut g: Game) {
@@ -251,17 +274,19 @@ priv fn trigger_riposte(mut g: Game) {
     g.player.hp = clamp_i32(g.player.hp + 1, 0, g.player.max_hp)
     g.player.mana = clamp_i32(g.player.mana + 30, 0, g.player.max_mana)
 
+    let total_rip = 70 + g.boss.internal_dmg
+    g.boss.internal_dmg = 0
     g.boss.posture = 0
     g.boss.armor = 0
     let hit_x = g.boss.x
     let hit_y = g.boss.y - 18 * SCALE
-    record_combo_hit(mut g, 70)
+    record_combo_hit(mut g, total_rip)
     emit_sfx(mut g, SFX_RIPOSTE)
     add_shake(mut g, 12)
     add_flash(mut g, FLASH_RIPOSTE, 14)
     spawn_burst(mut g, VFX_RIPOSTE_SLASH, hit_x, hit_y, 12, 62, 24)
-    spawn_dmgnum(mut g, hit_x, hit_y - 14 * SCALE, 70, DMG_RIPOSTE)
-    boss_damage(mut g, 70, 0, hit_x, hit_y, true)
+    spawn_dmgnum(mut g, hit_x, hit_y - 14 * SCALE, total_rip, DMG_RIPOSTE)
+    boss_damage(mut g, total_rip, 0, hit_x, hit_y, true)
     dojo_record(mut g, 6)
     if g.boss.state != B_DEAD && g.boss.state != B_PHASE_SHIFT {
         g.boss.state = B_RECOVER
@@ -291,6 +316,11 @@ priv fn trigger_perfect_parry(mut g: Game, weight: i32, spark_x: i32, spark_y: i
 
     let mana_gain = if is_reflect { 35 } else { 28 }
     g.player.mana = clamp_i32(g.player.mana + mana_gain, 0, g.player.max_mana)
+
+    // Stack latent Internal Damage on boss (cashed in by Arcane Arts / Flash Counter / Charged Cleave!)
+    let wound_gain = if is_reflect { 16 } else { 14 }
+    g.boss.internal_dmg = clamp_i32(g.boss.internal_dmg + wound_gain, 0, 120)
+    g.boss.internal_hold = 220
 
     if is_reflect {
         emit_sfx(mut g, SFX_PARRY | SFX_REFLECT)
@@ -1429,6 +1459,7 @@ pub fn write_snapshot(g: Game, mut out: [i32]) -> i32 {
     out[80] = g.boss.tele_kind
     out[81] = g.boss.armor
     out[82] = g.boss.sub_step
+    out[83] = g.boss.internal_dmg
 
     // Counts [88..91]
     let pc = g.projs.len()
