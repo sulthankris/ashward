@@ -427,6 +427,32 @@ export class AshwardAudio {
       this._steelRing(t, 380, 1.1, 0.5, 1.1, dest);
       this._chord(t + 0.05, [146.83, 220, 293.66, 369.99, 587.33], 1.2, 0.26, 'sawtooth', dest);
     }
+    // 4194304: WINDUP TELL — MELEE STEEL DRAW (sharp blade draw glint!)
+    if (mask & 4194304) {
+      this._steelRing(t, 1320 * jitter, 0.16, 0.22, 1.1, dest);
+      this._noiseBurst(t, 0.09, 'highpass', 3200, 5600, 2.2, 0.14, false, dest);
+    }
+    // 8388608: WINDUP TELL — ARCANE ORB GATHER (rising ethereal shimmer!)
+    if (mask & 8388608) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(370, t);
+      osc.frequency.exponentialRampToValueAtTime(740, t + 0.26);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.22, t + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      osc.connect(g);
+      g.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.3);
+      this._chord(t + 0.02, [554.37, 830.61], 0.26, 0.09, 'triangle', dest);
+    }
+    // 16777216: WINDUP TELL — GROUND SHOCKWAVE SLAM (deep earth hoist rumble!)
+    if (mask & 16777216) {
+      this._subDrop(t, 92, 48, 0.28, 0.44, true, dest);
+      this._noiseBurst(t, 0.22, 'lowpass', 320, 120, 1.5, 0.32, true, dest);
+    }
   }
 
   _chord(t, freqs, dur, gainEach, type, dest = this.sfxBus) {

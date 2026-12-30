@@ -437,6 +437,14 @@ priv fn hurt_player(mut g: Game, from_x: i32, guard_crushed: bool) {
     }
 }
 
+priv fn reset_air_resources(mut g: Game) {
+    g.player.air_dash_used = false
+    g.player.air_dash_refreshed = false
+    g.player.air_lift_used = false
+    g.player.pogo_count = 0
+    g.player.air_slash_count = 0
+}
+
 priv fn step_player_gravity_move(mut g: Game, grav: i32, drag_num: i32, drag_den: i32) {
     let was_ground = g.player.on_ground
     g.player.vx = g.player.vx * drag_num / drag_den
@@ -448,7 +456,7 @@ priv fn step_player_gravity_move(mut g: Game, grav: i32, drag_num: i32, drag_den
         g.player.y = FLOOR_Y
         g.player.vy = 0
         g.player.on_ground = true
-        g.player.air_dash_used = false
+        reset_air_resources(mut g)
         if !was_ground {
             spawn_vfx(mut g, VFX_DUST, g.player.x - 6 * SCALE, FLOOR_Y - 2 * SCALE, -16, -6, 12)
             spawn_vfx(mut g, VFX_DUST, g.player.x + 6 * SCALE, FLOOR_Y - 2 * SCALE, 16, -6, 12)
@@ -473,15 +481,22 @@ priv fn start_attack_move(mut g: Game, st: i32, hold_left: bool, hold_right: boo
         if g.player.on_ground {
             g.player.vy = -34
             g.player.on_ground = false
-        } else if g.player.vy > -20 {
-            g.player.vy = -24
+        } else if !g.player.air_lift_used && g.player.vy > -20 {
+            g.player.vy = -22
+            g.player.air_lift_used = true
         }
         g.player.vx = g.player.facing * 14
     } else if st == P_POGO {
-        g.player.vy = 52
+        g.player.pogo_count += 1
+        g.player.pogo_cd = 18
+        g.player.vy = 54
         g.player.vx = g.player.vx / 2
     } else if st == P_AIR_SLASH {
-        if g.player.vy > 10 { g.player.vy = 8 }
+        g.player.air_slash_count += 1
+        if !g.player.air_lift_used && g.player.vy > 10 {
+            g.player.vy = 8
+            g.player.air_lift_used = true
+        }
         g.player.vx = g.player.facing * 24
     } else if st == P_DASH_SLASH {
         g.player.vx = g.player.facing * 72
@@ -530,6 +545,8 @@ priv fn step_player(mut g: Game, input: i32) {
     if g.player.invul > 0 { g.player.invul -= 1 }
     if g.player.dash_cd > 0 { g.player.dash_cd -= 1 }
     if g.player.parry_cd > 0 { g.player.parry_cd -= 1 }
+    if g.player.pogo_cd > 0 { g.player.pogo_cd -= 1 }
+    if g.player.art_cd > 0 { g.player.art_cd -= 1 }
     if g.player.counter_window > 0 { g.player.counter_window -= 1 }
     if g.player.ward_timer > 0 { g.player.ward_timer -= 1 }
     if g.player.parry_spam_decay > 0 {
@@ -560,7 +577,7 @@ priv fn step_player(mut g: Game, input: i32) {
 
     if g.player.on_ground {
         g.player.coyote = 7
-        g.player.air_dash_used = false
+        reset_air_resources(mut g)
     } else if g.player.coyote > 0 {
         g.player.coyote -= 1
     }
@@ -649,6 +666,7 @@ priv fn step_player(mut g: Game, input: i32) {
         g.player.charge_t = 0
         if early_spell_cancel {
             g.player.mana = clamp_i32(g.player.mana + 25, 0, g.player.max_mana)
+            g.player.art_cd = 0
         }
         if g.boss.state != B_VANISH {
             if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
@@ -698,7 +716,6 @@ priv fn step_player(mut g: Game, input: i32) {
     if cur_st == P_PARRY_ACTIVE {
         step_player_gravity_move(mut g, 4, 3, 4)
         if g.player.state_t >= g.player.parry_window_cur {
-            // Transition smoothly into 6f Late Deflect grace window!
             player_set_state(mut g, P_PARRY_LATE)
         }
         return
@@ -707,15 +724,15 @@ priv fn step_player(mut g: Game, input: i32) {
     if cur_st == P_PARRY_LATE {
         step_player_gravity_move(mut g, 4, 3, 4)
         if g.player.state_t >= 6 {
-            // Check if boss was winding up right next to us -> helpful EARLY feedback!
-            if (g.boss.state == B_WINDUP_PARRY) && abs_i32(g.boss.x - g.player.x) < 76 * SCALE {
+            // Only show EARLY feedback when boss is actually winding up a parryable melee strike!
+            if g.boss.state == B_WINDUP_PARRY && g.boss.windup_kind == WK_MELEE && abs_i32(g.boss.x - g.player.x) < 76 * SCALE {
                 let rem = g.boss.state_dur - g.boss.state_t
                 if rem > 0 && rem <= 14 {
                     set_feedback(mut g, FB_EARLY, rem)
                 }
             }
             player_set_state(mut g, P_PARRY_WHIFF)
-            g.player.parry_cd = 4
+            g.player.parry_cd = 6
             g.player.parry_spam = clamp_i32(g.player.parry_spam + 1, 0, 3)
             g.player.parry_spam_decay = 42
         }
@@ -724,8 +741,7 @@ priv fn step_player(mut g: Game, input: i32) {
 
     if cur_st == P_PARRY_WHIFF {
         step_player_gravity_move(mut g, 5, 3, 4)
-        // Light 6-frame whiff recovery
-        if g.player.state_t >= 6 {
+        if g.player.state_t >= 8 {
             player_set_state(mut g, if g.player.on_ground { P_IDLE } else { P_FALL })
         }
         return
@@ -872,10 +888,15 @@ priv fn step_player(mut g: Game, input: i32) {
                     if pr.owner == 1 && pr.pogoable {
                         if rects_overlap(sx, sy, sw, sh, pr.x - pr.radius, pr.y - pr.radius, pr.radius * 2, pr.radius * 2) {
                             g.player.hit_landed = true
-                            g.player.vy = -96
+                            let bounce_vy = if g.player.pogo_count <= 1 { -90 } else { -66 }
+                            let bounce_inv = if g.player.pogo_count <= 1 { 8 } else { 5 }
+                            g.player.vy = bounce_vy
                             g.player.on_ground = false
-                            g.player.air_dash_used = false
-                            g.player.invul = clamp_i32(g.player.invul, 14, 60)
+                            if !g.player.air_dash_refreshed {
+                                g.player.air_dash_used = false
+                                g.player.air_dash_refreshed = true
+                            }
+                            g.player.invul = clamp_i32(g.player.invul, bounce_inv, 60)
                             g.player.mana = clamp_i32(g.player.mana + 15, 0, g.player.max_mana)
                             emit_sfx(mut g, SFX_POGO)
                             add_shake(mut g, 4)
@@ -910,7 +931,7 @@ priv fn step_player(mut g: Game, input: i32) {
                     let pdmg: i32 = if cur_st == P_CHARGED_SLASH { 36 }
                         else if cur_st == P_COUNTER_SLASH { 28 }
                         else if cur_st == P_SLASH4 { 24 }
-                        else if cur_st == P_POGO { 20 }
+                        else if cur_st == P_POGO { 18 }
                         else if cur_st == P_UP_SLASH || cur_st == P_DASH_SLASH { 16 }
                         else { 10 }
                     let is_heavy = cur_st == P_CHARGED_SLASH || cur_st == P_COUNTER_SLASH || cur_st == P_SLASH4
@@ -922,10 +943,15 @@ priv fn step_player(mut g: Game, input: i32) {
                     let hy = g.boss.y - 18 * SCALE
 
                     if cur_st == P_POGO {
-                        g.player.vy = -96
+                        let bounce_vy = if g.player.pogo_count <= 1 { -90 } else { -66 }
+                        let bounce_inv = if g.player.pogo_count <= 1 { 8 } else { 5 }
+                        g.player.vy = bounce_vy
                         g.player.on_ground = false
-                        g.player.air_dash_used = false
-                        g.player.invul = clamp_i32(g.player.invul, 14, 60)
+                        if !g.player.air_dash_refreshed {
+                            g.player.air_dash_used = false
+                            g.player.air_dash_refreshed = true
+                        }
+                        g.player.invul = clamp_i32(g.player.invul, bounce_inv, 60)
                         emit_sfx(mut g, SFX_POGO)
                         spawn_burst(mut g, VFX_POGO_RING, g.player.x, g.player.y + 4 * SCALE, 8, 38, 14)
                         set_feedback(mut g, FB_POGO, 0)
@@ -972,21 +998,24 @@ priv fn step_player(mut g: Game, input: i32) {
         }
 
         // Cancel slash recovery into Arcane Art (Slash-Slash-Art combo route!)
-        if g.player.state_t >= active_end && g.player.art_buf > 0 && g.player.mana >= 25 {
-            g.player.art_buf = 0
-            g.player.mana -= 25
-            if g.boss.state != B_VANISH {
-                if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
+        if g.player.state_t >= active_end && g.player.art_buf > 0 && g.player.art_cd == 0 && g.player.mana >= 25 {
+            if !(hold_down && g.player.ward_timer > 30) {
+                g.player.art_buf = 0
+                g.player.mana -= 25
+                g.player.art_cd = 14
+                if g.boss.state != B_VANISH {
+                    if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
+                }
+                if hold_up && g.boss.state != B_VANISH {
+                    g.player.invul = 16
+                    player_set_state(mut g, P_BLINK_STRIKE)
+                } else if hold_down {
+                    player_set_state(mut g, P_WARD_CAST)
+                } else {
+                    player_set_state(mut g, P_CAST_CRESCENT)
+                }
+                return
             }
-            if hold_up && g.boss.state != B_VANISH {
-                g.player.invul = 16
-                player_set_state(mut g, P_BLINK_STRIKE)
-            } else if hold_down {
-                player_set_state(mut g, P_WARD_CAST)
-            } else {
-                player_set_state(mut g, P_CAST_CRESCENT)
-            }
-            return
         }
 
         // Pogo ends immediately on touching ground
@@ -1046,51 +1075,65 @@ priv fn step_player(mut g: Game, input: i32) {
         return
     }
 
-    // Directional Arcane Arts (25 mana)
-    if g.player.art_buf > 0 && g.player.mana >= 25 {
-        g.player.art_buf = 0
-        g.player.mana -= 25
-        if g.boss.state != B_VANISH {
-            if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
-        }
-        if hold_up && g.boss.state != B_VANISH {
-            g.player.invul = 16
-            player_set_state(mut g, P_BLINK_STRIKE)
-        } else if hold_down {
-            player_set_state(mut g, P_WARD_CAST)
+    // Directional Arcane Arts (25 mana, 14f cooldown, Aegis Ward double-cast guard!)
+    if g.player.art_buf > 0 && g.player.art_cd == 0 && g.player.mana >= 25 {
+        if !(hold_down && g.player.ward_timer > 30) {
+            g.player.art_buf = 0
+            g.player.mana -= 25
+            g.player.art_cd = 14
+            if g.boss.state != B_VANISH {
+                if g.boss.x >= g.player.x { g.player.facing = 1 } else { g.player.facing = -1 }
+            }
+            if hold_up && g.boss.state != B_VANISH {
+                g.player.invul = 16
+                player_set_state(mut g, P_BLINK_STRIKE)
+            } else if hold_down {
+                player_set_state(mut g, P_WARD_CAST)
+            } else {
+                player_set_state(mut g, P_CAST_CRESCENT)
+            }
+            return
         } else {
-            player_set_state(mut g, P_CAST_CRESCENT)
+            g.player.art_buf = 0
         }
-        return
     }
 
-    // Start Slash (Flash Counter / Pogo / Up-Slash / Air Slash / 4-Hit Ground String)
+    // Start Slash (Flash Counter / capped Pogo / Up-Slash / capped Air Slash / 4-Hit Ground String)
     if g.player.slash_buf > 0 {
-        g.player.slash_buf = 0
         if g.player.counter_window > 0 {
+            g.player.slash_buf = 0
             start_attack_move(mut g, P_COUNTER_SLASH, hold_left, hold_right)
             return
         }
         if !g.player.on_ground && hold_down {
-            start_attack_move(mut g, P_POGO, hold_left, hold_right)
-            return
-        }
-        if hold_up {
+            if g.player.pogo_count < 2 && g.player.pogo_cd == 0 {
+                g.player.slash_buf = 0
+                start_attack_move(mut g, P_POGO, hold_left, hold_right)
+                return
+            }
+            // Exhausted 2 airborne pogos -> consume buffer cleanly until landing!
+            g.player.slash_buf = 0
+        } else if hold_up {
+            g.player.slash_buf = 0
             start_attack_move(mut g, P_UP_SLASH, hold_left, hold_right)
             return
-        }
-        if !g.player.on_ground {
-            start_attack_move(mut g, P_AIR_SLASH, hold_left, hold_right)
+        } else if !g.player.on_ground {
+            g.player.slash_buf = 0
+            if g.player.air_slash_count < 2 {
+                start_attack_move(mut g, P_AIR_SLASH, hold_left, hold_right)
+                return
+            }
+        } else {
+            g.player.slash_buf = 0
+            let next_st = if g.player.combo_step == 1 { P_SLASH2 }
+                else if g.player.combo_step == 2 { P_SLASH3 }
+                else if g.player.combo_step == 3 { P_SLASH4 }
+                else { P_SLASH1 }
+            g.player.combo_step = (g.player.combo_step + 1) % 4
+            g.player.combo_window = 42
+            start_attack_move(mut g, next_st, hold_left, hold_right)
             return
         }
-        let next_st = if g.player.combo_step == 1 { P_SLASH2 }
-            else if g.player.combo_step == 2 { P_SLASH3 }
-            else if g.player.combo_step == 3 { P_SLASH4 }
-            else { P_SLASH1 }
-        g.player.combo_step = (g.player.combo_step + 1) % 4
-        g.player.combo_window = 42
-        start_attack_move(mut g, next_st, hold_left, hold_right)
-        return
     }
 
     // Integrate physics
@@ -1102,7 +1145,7 @@ priv fn step_player(mut g: Game, input: i32) {
         g.player.y = FLOOR_Y
         g.player.vy = 0
         g.player.on_ground = true
-        g.player.air_dash_used = false
+        reset_air_resources(mut g)
     } else {
         g.player.on_ground = false
     }
@@ -1460,6 +1503,7 @@ pub fn write_snapshot(g: Game, mut out: [i32]) -> i32 {
     out[81] = g.boss.armor
     out[82] = g.boss.sub_step
     out[83] = g.boss.internal_dmg
+    out[84] = g.boss.windup_kind
 
     // Counts [88..91]
     let pc = g.projs.len()

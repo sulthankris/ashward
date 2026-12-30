@@ -76,6 +76,12 @@ pub const BOSS_KALDOR: i32 = 2
 pub const BOSS_MALAKOR: i32 = 3
 pub const BOSS_DOJO: i32 = 4
 
+// Boss windup counter-intent archetypes (exported at snap[84] for distinct poses & spatial telegraphs!)
+pub const WK_MELEE: i32 = 0
+pub const WK_CAST: i32 = 1
+pub const WK_SHOCKWAVE: i32 = 2
+pub const WK_CRIMSON: i32 = 3
+
 // Telegraph visual kinds
 pub const TELE_NONE: i32 = 0
 pub const TELE_PILLAR: i32 = 1
@@ -171,6 +177,9 @@ pub const SFX_WARD: i32 = 262144
 pub const SFX_ULT: i32 = 524288
 pub const SFX_BLINK: i32 = 1048576
 pub const SFX_DETONATE: i32 = 2097152
+pub const SFX_TELL_MELEE: i32 = 4194304
+pub const SFX_TELL_CAST: i32 = 8388608
+pub const SFX_TELL_SLAM: i32 = 16777216
 
 // Dojo training dummy behaviors
 pub const DOJO_GUIDED: i32 = 0
@@ -204,6 +213,10 @@ pub struct Player {
     pub invul: i32 = 0
     pub dash_cd: i32 = 0
     pub parry_cd: i32 = 0
+    pub pogo_cd: i32 = 0
+    pub art_cd: i32 = 0
+    pub pogo_count: i32 = 0
+    pub air_slash_count: i32 = 0
     pub coyote: i32 = 0
     pub jump_buf: i32 = 0
     pub slash_buf: i32 = 0
@@ -220,6 +233,8 @@ pub struct Player {
     pub parry_spam_decay: i32 = 0
     pub parry_window_cur: i32 = 14
     pub air_dash_used: bool = false
+    pub air_dash_refreshed: bool = false
+    pub air_lift_used: bool = false
     pub hit_landed: bool = false
     pub on_ground: bool = true
     pub combo_hits: i32 = 0
@@ -242,6 +257,7 @@ pub struct Boss {
     pub state_dur: i32 = 30
     pub attack_id: i32 = 0
     pub sub_step: i32 = 0
+    pub windup_kind: i32 = 0
     pub hp: i32 = 320
     pub max_hp: i32 = 320
     pub posture: i32 = 0

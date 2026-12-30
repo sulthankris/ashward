@@ -883,8 +883,7 @@ export class AshwardRenderer {
       const bSt = snap[61];
       const bFacing = snap[60] || -1;
       const pFacing = snap[36] || 1;
-      const bBank = this.sprites.bosses[bossIdx] || this.sprites.bosses[0];
-      const bPose = (bSt === 2 || bSt === 3) ? bBank.windup : (bSt === 4 || bSt === 5) ? bBank.attack : bSt === 7 ? bBank.stagger : bBank.idle0;
+      const bPose = this._resolveBossSprite(bossIdx, bSt, snap[84] || 0, tick);
       const pPose = this._resolveHeroSprite(snap[37], tick);
       this._drawFloorReflection(ctx, () => {
         for (const bxPos of brazCoords) {
@@ -924,13 +923,11 @@ export class AshwardRenderer {
       const sw = this.scW[i];
       const kind = this.scKind[i];
       ctx.save();
-      // Charred masonry crack
       ctx.globalAlpha = Math.min(0.68, ratio * 1.4);
       ctx.fillStyle = '#07060a';
       ctx.beginPath();
       ctx.ellipse(sx, FLOOR_PX + 10, sw * 0.5, 11, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Cooling ember / cyan / crimson glow along fracture line
       ctx.globalAlpha = Math.min(0.82, ratio * 1.2);
       ctx.strokeStyle = kind === 1 ? '#78d5f5' : kind === 2 ? '#ff6b4a' : '#fae29c';
       ctx.lineWidth = 2.5;
@@ -962,6 +959,19 @@ export class AshwardRenderer {
     else if (st === 19 || st === 21 || st === 22) spr = HBank.riposte;
     else if (st === 23) spr = HBank.hurt;
     return spr;
+  }
+
+  _resolveBossSprite(bossIdx, st, windupKind, tick) {
+    const bank = this.sprites.bosses[bossIdx] || this.sprites.bosses[0];
+    if (st === 2) {
+      if (windupKind === 1) return bank.cast || bank.windup;
+      if (windupKind === 2) return bank.slam || bank.windup;
+      return bank.windup;
+    }
+    if (st === 3) return bank.crimson || bank.windup;
+    if (st === 4 || st === 5) return bank.attack;
+    if (st === 7) return bank.stagger;
+    return Math.floor(tick / 24) % 2 === 0 ? bank.idle0 : bank.idle1;
   }
 
   _drawTelegraphs(ctx, snap, tick) {
@@ -1016,16 +1026,13 @@ export class AshwardRenderer {
     const stDur = Math.max(1, snap[63]);
     const phase = snap[69];
     const hurtFlash = snap[70];
+    const teleKind = snap[80];
     const armor = snap[81];
+    const windupKind = snap[84] || 0;
     if (st === 10) return;
 
     const meta = BOSS_META[bossIdx] || BOSS_META[0];
-    const bank = this.sprites.bosses[bossIdx] || this.sprites.bosses[0];
-
-    let pose = Math.floor(tick / 24) % 2 === 0 ? bank.idle0 : bank.idle1;
-    if (st === 2 || st === 3) pose = bank.windup;
-    else if (st === 4 || st === 5) pose = bank.attack;
-    else if (st === 7) pose = bank.stagger;
+    const pose = this._resolveBossSprite(bossIdx, st, windupKind, tick);
 
     const shadowScale = Math.max(0.35, 1 - (FLOOR_PX - by) / 600);
     ctx.fillStyle = 'rgba(0,0,0,0.52)';
@@ -1056,8 +1063,8 @@ export class AshwardRenderer {
     // Unified PIXEL_SCALE = 4! (ZERO mixels across all 5 bosses!)
     this._drawPixelSprite(ctx, pose, bx, by + bob + 4, facing, hurtFlash > 0, alpha);
 
-    // Sweeping tapered blade smear on active attack frames
-    if (st === 4 || st === 5) {
+    // Sweeping tapered blade smear ONLY on melee/crimson active frames (never on orb cast or shockwave stomp!)
+    if ((st === 4 && windupKind === 0) || st === 5) {
       const isCrim = st === 5;
       const a0 = facing > 0 ? -1.35 : Math.PI - 0.85;
       const a1 = facing > 0 ? 0.85 : Math.PI + 1.35;
@@ -1080,22 +1087,110 @@ export class AshwardRenderer {
       ctx.restore();
     }
 
-    // CONTACT-ALIGNED TELEGRAPH CUES (Paired with audio!)
+    // FOUR UNMISTAKABLY DISTINCT COUNTER-INTENT TELEGRAPHS (Paired with distinct sprite pose & audio tell!)
     if (st === 2) {
       const prog = Math.min(1, stT / stDur);
-      const gx = bx - facing * 42, gy = by - 146;
-      const r = Math.max(10, (1 - prog) * 104);
-      ctx.save();
-      ctx.strokeStyle = `rgba(250, 226, 156, ${0.4 + prog * 0.6})`;
-      ctx.lineWidth = 4.5;
-      ctx.shadowColor = '#e8be5a'; ctx.shadowBlur = 14;
-      ctx.beginPath(); ctx.arc(gx, gy, r, 0, Math.PI * 2); ctx.stroke();
-      const sl = 22 + prog * 44;
-      ctx.strokeStyle = '#fff9eb';
-      ctx.beginPath(); ctx.moveTo(gx - sl, gy); ctx.lineTo(gx + sl, gy); ctx.moveTo(gx, gy - sl); ctx.lineTo(gx, gy + sl); ctx.stroke();
-      ctx.restore();
+      if (windupKind === 1) {
+        // WK_CAST (Reflectable Spell / Orb): Swirling violet-gold orb condensing in outstretched palm + faint aim ray!
+        const ox = bx + facing * 74, oy = by + bob - 112;
+        const outerR = Math.max(18, (1 - prog) * 78 + 18);
+        const coreR = 10 + prog * 24;
+        ctx.save();
+        // Faint trajectory ray showing incoming projectile path
+        const ray = ctx.createLinearGradient(ox, oy, ox + facing * 340, oy);
+        ray.addColorStop(0, `rgba(196, 150, 245, ${0.18 + prog * 0.25})`);
+        ray.addColorStop(1, 'rgba(196, 150, 245, 0)');
+        ctx.strokeStyle = ray;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([12, 10]);
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + facing * 340, oy); ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Rotating arcane gathering ring
+        ctx.translate(ox, oy);
+        ctx.rotate(tick * 0.16);
+        ctx.strokeStyle = `rgba(196, 150, 245, ${0.45 + prog * 0.55})`;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.arc(0, 0, outerR, 0, Math.PI * 1.45); ctx.stroke();
+        ctx.strokeStyle = `rgba(250, 226, 156, ${0.35 + prog * 0.65})`;
+        ctx.beginPath(); ctx.arc(0, 0, outerR * 0.72, Math.PI, Math.PI * 2.35); ctx.stroke();
+
+        // Condensing luminous orb core
+        const og = ctx.createRadialGradient(0, 0, 2, 0, 0, coreR * 1.5);
+        og.addColorStop(0, '#fff9eb');
+        og.addColorStop(0.45, '#c496f5');
+        og.addColorStop(1, 'rgba(147, 84, 217, 0)');
+        ctx.fillStyle = og;
+        ctx.beginPath(); ctx.arc(0, 0, coreR * 1.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      } else if (windupKind === 2) {
+        // WK_SHOCKWAVE (Ground Slam -> Jump & Pogo!): Overhead charge flare + molten floor fissure along FLOOR_PX!
+        const reach = 140 + prog * 340;
+        const bothSides = bossIdx !== 4;
+        ctx.save();
+        // Glowing amber seismic fissure crawling outward along the floor!
+        const xMin = bothSides ? bx - reach : (facing > 0 ? bx : bx - reach);
+        const xMax = bothSides ? bx + reach : (facing > 0 ? bx + reach : bx);
+        const fg = ctx.createLinearGradient(xMin, FLOOR_PX, xMax, FLOOR_PX);
+        fg.addColorStop(0, 'rgba(232, 125, 67, 0)');
+        fg.addColorStop(0.5, `rgba(250, 176, 66, ${0.42 + prog * 0.52})`);
+        fg.addColorStop(1, 'rgba(232, 125, 67, 0)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(xMin, FLOOR_PX - 18, xMax - xMin, 22);
+
+        // Pulsing jagged tremor spikes along ground + overhead hammer spark
+        ctx.strokeStyle = `rgba(250, 226, 156, ${0.5 + prog * 0.5})`;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        for (let sx = xMin + 36; sx < xMax - 36; sx += 52) {
+          const h = 10 + prog * 18;
+          ctx.moveTo(sx - 12, FLOOR_PX - 2);
+          ctx.lineTo(sx, FLOOR_PX - 2 - h);
+          ctx.lineTo(sx + 12, FLOOR_PX - 2);
+        }
+        ctx.stroke();
+
+        // Overhead weapon hoist flare
+        const ohY = by - 216;
+        ctx.strokeStyle = `rgba(242, 132, 54, ${0.45 + prog * 0.55})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(bx, ohY, Math.max(12, (1 - prog) * 68), 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      } else {
+        // WK_MELEE (Parryable Melee Strike): Crisp golden blade glint + parry crosshair behind weapon!
+        const gx = bx - facing * 46, gy = by + bob - 148;
+        const r = Math.max(10, (1 - prog) * 98);
+        ctx.save();
+        ctx.strokeStyle = `rgba(250, 226, 156, ${0.4 + prog * 0.6})`;
+        ctx.lineWidth = 4.5;
+        ctx.shadowColor = '#e8be5a'; ctx.shadowBlur = 14;
+        ctx.beginPath(); ctx.arc(gx, gy, r, 0, Math.PI * 2); ctx.stroke();
+        const sl = 22 + prog * 46;
+        ctx.strokeStyle = '#fff9eb';
+        ctx.beginPath(); ctx.moveTo(gx - sl, gy); ctx.lineTo(gx + sl, gy); ctx.moveTo(gx, gy - sl); ctx.lineTo(gx, gy + sl); ctx.stroke();
+        ctx.restore();
+      }
     } else if (st === 3) {
+      // WK_CRIMSON (Unparryable -> Phase-Dash Through!): Crimson (!) + sweeping horizontal lunge-lane streak!
       const prog = Math.min(1, stT / stDur);
+      if (teleKind === 0) {
+        const laneLen = 360 + prog * 220;
+        const x0 = bx;
+        const x1 = bx + facing * laneLen;
+        ctx.save();
+        const lg = ctx.createLinearGradient(x0, 0, x1, 0);
+        lg.addColorStop(0, `rgba(220, 38, 38, ${0.22 + prog * 0.28})`);
+        lg.addColorStop(0.75, `rgba(220, 38, 38, ${0.1 + prog * 0.16})`);
+        lg.addColorStop(1, 'rgba(220, 38, 38, 0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(Math.min(x0, x1), by - 128, Math.abs(x1 - x0), 124);
+        ctx.strokeStyle = `rgba(254, 202, 202, ${0.45 + prog * 0.5})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x0, by - 66); ctx.lineTo(x1, by - 66);
+        ctx.stroke();
+        ctx.restore();
+      }
       const gx = bx, gy = by - 216;
       const pulse = 1 + Math.sin(tick * 0.45) * 0.12;
       ctx.save();

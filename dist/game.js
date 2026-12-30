@@ -556,7 +556,7 @@ class AshwardGame {
             <li><b>[${k.slash}] × 4 — Runic Finisher:</b> 4-hit string ending in a golden shock-cleave that shatters Runic Armor &amp; detonates Internal Wounds.</li>
             <li><b>Hold [${k.slash}] (0.3s) — Charged Cleave:</b> Massive posture strike that breaks Armor and cashes in Internal Wounds.</li>
             <li><b>[${k.up}] + [${k.slash}] — Sky Cleave:</b> High vertical arc for hovering and airborne foes.</li>
-            <li><b>Air [${k.down}] + [${k.slash}] — Down-Thrust Pogo:</b> Bounce off floor shockwaves or bosses; restores Air Dash!</li>
+            <li><b>Air [${k.down}] + [${k.slash}] — Down-Thrust Pogo:</b> Bounce off floor shockwaves or bosses (max 2 per jump; first bounce refreshes Air Dash).</li>
             <li><b>[${k.dash}] → [${k.slash}] — Phantom Lunge:</b> Cancel Phase-Dash straight into a lunging slash.</li>
             <li><b>[${k.parry}] → [${k.slash}] — Flash Counter:</b> Strike right after a Perfect Deflect for a blazing thrust that detonates stacked Internal Wounds!</li>
           </ul>
@@ -672,7 +672,7 @@ class AshwardGame {
         const comboStep = this.currSnap[45];
         if (sfxMask) {
           // Spatial stereo pan based on combat midpoint X in arena (0..320 fixed-16)
-          const focusFixed = (sfxMask & (2 | 8 | 16 | 32 | 1024 | 4096 | 32768 | 131072 | 2097152))
+          const focusFixed = (sfxMask & (2 | 8 | 16 | 32 | 1024 | 4096 | 32768 | 131072 | 2097152 | 4194304 | 8388608 | 16777216))
             ? this.currSnap[56] : this.currSnap[32];
           const panX = Math.max(-0.65, Math.min(0.65, ((focusFixed / 16) - 160) / 160 * 0.65));
           if (this.avOffsetMs > 0) {

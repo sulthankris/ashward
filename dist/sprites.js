@@ -268,11 +268,15 @@ function makeVeyrFrame(pose) {
     obsD: '#170d12', obsM: '#2e1f26', obsH: '#574147', obsRim: '#8f7478',
     capeD: '#380a14', capeM: '#751622', capeH: '#c42b33',
     fireD: '#b53a14', fireM: '#f26a1b', fireH: '#fad961', fireC: '#fff9e6',
+    crimM: '#e11d48', crimH: '#fda4af',
     bronzeD: '#663414', bronzeM: '#c27829', bronzeH: '#f5cc7a',
   };
   let cx = 28, cy = 8;
   if (pose === 'idle1') cy = 9;
   if (pose === 'windup') { cx = 23; cy = 6; }
+  if (pose === 'cast') { cx = 26; cy = 7; }
+  if (pose === 'slam') { cx = 28; cy = 11; }
+  if (pose === 'crimson') { cx = 22; cy = 13; }
   if (pose === 'attack') { cx = 33; cy = 10; }
   if (pose === 'stagger') { cx = 26; cy = 14; }
 
@@ -281,19 +285,19 @@ function makeVeyrFrame(pose) {
   g.rect(cx - 18, cy + 40, 4, 7, P.capeD);
   g.rect(cx - 12, cy + 42, 4, 6, P.capeM);
 
-  // Tall Articulated Obsidian Greaves
-  const sp = pose === 'attack' ? 9 : pose === 'stagger' ? 8 : 6;
-  g.limb(cx - 5, cy + 32, cx - sp - 2, cy + 49, 6, P.obsD, P.obsM, P.obsH);
-  g.limb(cx + 5, cy + 32, cx + sp + 2, cy + 49, 6, P.obsD, P.obsM, P.obsH);
-  g.box(cx - sp - 5, cy + 40, 7, 3, P.bronzeD, P.bronzeM, P.bronzeH);
-  g.box(cx + sp - 1, cy + 40, 7, 3, P.bronzeD, P.bronzeM, P.bronzeH);
+  // Tall Articulated Obsidian Greaves (wide crouch for slam & crimson!)
+  const sp = (pose === 'attack' || pose === 'crimson' || pose === 'slam') ? 10 : pose === 'stagger' ? 8 : 6;
+  const footY = Math.min(58, cy + 49);
+  g.limb(cx - 5, cy + 32, cx - sp - 2, footY, 6, P.obsD, P.obsM, P.obsH);
+  g.limb(cx + 5, cy + 32, cx + sp + 2, footY, 6, P.obsD, P.obsM, P.obsH);
+  g.box(cx - sp - 5, Math.min(52, cy + 40), 7, 3, P.bronzeD, P.bronzeM, P.bronzeH);
+  g.box(cx + sp - 1, Math.min(52, cy + 40), 7, 3, P.bronzeD, P.bronzeM, P.bronzeH);
 
   // Broad Tapered Furnace Chestplate + Glowing Molten Ribcage
   g.taper(cx, cy + 14, cy + 34, 22, 14, P.obsD, P.obsM, P.obsH);
   g.taper(cx, cy + 17, cy + 29, 10, 7, P.fireD, P.fireM, P.fireH);
   g.rect(cx - 2, cy + 19, 4, 7, P.fireH);
   g.rect(cx - 1, cy + 20, 2, 4, P.fireC);
-  // Forged iron rib bars across furnace
   for (const ry of [cy + 19, cy + 23, cy + 27]) g.rect(cx - 6, ry, 12, 1, P.obsD);
   g.box(cx - 8, cy + 31, 16, 4, P.bronzeD, P.bronzeM, P.bronzeH);
 
@@ -307,13 +311,30 @@ function makeVeyrFrame(pose) {
   g.taper(cx, cy + 3, cy + 14, 10, 12, P.obsD, P.obsM, P.obsRim);
   g.limb(cx - 5, cy + 6, cx - 14, cy - 2, 3, P.obsD, P.obsH, P.obsRim);
   g.limb(cx + 5, cy + 6, cx + 14, cy - 2, 3, P.obsD, P.obsH, P.obsRim);
-  g.rect(cx - 3, cy + 8, 8, 2, P.fireM);
-  g.rect(cx - 1, cy + 8, 4, 2, P.fireH);
+  g.rect(cx - 3, cy + 8, 8, 2, pose === 'crimson' ? P.crimM : P.fireM);
+  g.rect(cx - 1, cy + 8, 4, 2, pose === 'crimson' ? P.crimH : P.fireH);
   g.set(cx + 1, cy + 8, P.fireC);
 
-  // Colossal Cinder Greatsword
+  // Distinct Weapon/Channel Silhouettes per Attack Intent!
   if (pose === 'windup') {
+    // Parryable melee: greatsword drawn diagonally back behind shoulder
     g.limb(cx - 6, cy + 18, cx - 21, cy - 4, 4, P.obsH, P.fireM, P.fireH);
+  } else if (pose === 'cast') {
+    // Reflectable wave cast: gauntlet thrust forward channeling fiery flare, sword low behind
+    g.limb(cx + 11, cy + 18, cx + 22, cy + 16, 4, P.obsD, P.obsH, P.bronzeH);
+    g.ellipse(cx + 24, cy + 16, 3.5, 3.5, P.fireM);
+    g.ellipse(cx + 24, cy + 16, 2, 2, P.fireC);
+    g.limb(cx - 10, cy + 26, cx - 18, cy + 40, 3, P.obsD, P.obsH, P.fireM);
+  } else if (pose === 'slam') {
+    // Ground Shockwave: BOTH arms + colossal blade hoisted straight vertically overhead!
+    g.limb(cx - 8, cy + 14, cx - 3, cy + 1, 4, P.obsD, P.obsM, P.obsH);
+    g.limb(cx + 8, cy + 14, cx + 3, cy + 1, 4, P.obsD, P.obsM, P.obsH);
+    g.box(cx - 3, 0, 6, Math.max(8, cy + 2), P.fireD, P.fireM, P.fireH);
+    g.rect(cx - 1, 1, 2, Math.max(6, cy), P.fireC);
+  } else if (pose === 'crimson') {
+    // Unparryable Crimson Charge: low bull stance, sword leveled dead horizontally forward!
+    g.box(cx - 8, cy + 20, 34, 5, P.crimM, P.fireM, P.crimH);
+    g.rect(cx + 10, cy + 21, 16, 2, P.fireC);
   } else if (pose === 'attack') {
     g.box(cx + 10, cy + 20, 15, 5, P.obsH, P.fireM, P.fireH);
   } else {
@@ -329,26 +350,48 @@ function makeSeraphinaFrame(pose) {
     plumD: '#1d0a36', plumM: '#4e1d7a', plumH: '#8e44bd', lav: '#dbb8ff',
     voidD: '#0d0e26', voidM: '#1d1c47', voidH: '#3a3880',
     goldD: '#8a5219', goldM: '#dea23c', goldH: '#fae7a2',
+    crimM: '#e11d48', crimH: '#fda4af',
     eye: '#f7d6ff', eyeC: '#ffffff',
   };
   let cx = 24, cy = 7;
   if (pose === 'idle1') cy = 5;
-  if (pose === 'windup') { cx = 21; cy = 5; }
+  if (pose === 'windup') { cx = 20; cy = 6; }
+  if (pose === 'cast') { cx = 24; cy = 4; }
+  if (pose === 'slam') { cx = 24; cy = 9; }
+  if (pose === 'crimson') { cx = 24; cy = 3; }
   if (pose === 'attack') { cx = 28; cy = 8; }
   if (pose === 'stagger') { cx = 23; cy = 14; }
 
   // Flowing Tapered Starlight Gown & Ethereal Train
   g.taper(cx, cy + 16, cy + 36, 14, 18, P.voidD, P.voidM, P.voidH);
   g.taper(cx, cy + 36, cy + 49, 16, 4, P.plumD, P.plumM, P.plumH);
-  // Starfield speckles woven into gown
   for (const [sx, sy] of [[-5, 24], [4, 28], [-2, 35], [3, 20], [-4, 40], [1, 43]]) {
     g.set(cx + sx, cy + sy, (sx + sy) % 2 === 0 ? P.goldH : P.lav);
   }
 
-  // Flowing Detached Astral Sleeves
-  const lift = pose === 'windup' ? -7 : pose === 'attack' ? 2 : 0;
-  g.taper(cx - 12, cy + 17 + lift, cy + 32 + lift, 6, 9, P.plumD, P.plumM, P.lav);
-  g.taper(cx + 12, cy + 17 + lift, cy + 32 + lift, 6, 9, P.plumD, P.plumM, P.lav);
+  // Distinct Sleeve & Channeling Silhouettes!
+  if (pose === 'cast') {
+    // Both sleeves swept HIGH upward + glowing astral orb forming out in front!
+    g.limb(cx - 8, cy + 18, cx - 17, cy + 5, 5, P.plumD, P.plumM, P.lav);
+    g.limb(cx + 8, cy + 18, cx + 18, cy + 10, 5, P.plumD, P.plumM, P.lav);
+    g.ellipse(cx + 20, cy + 9, 4, 4, P.lav);
+    g.ellipse(cx + 20, cy + 9, 2, 2, P.eyeC);
+  } else if (pose === 'crimson') {
+    // Arms flung wide horizontally summoning Starfall Pillars!
+    g.limb(cx - 8, cy + 18, cx - 21, cy + 15, 4, P.plumD, P.crimM, P.crimH);
+    g.limb(cx + 8, cy + 18, cx + 21, cy + 15, 4, P.plumD, P.crimM, P.crimH);
+    g.ellipse(cx - 21, cy + 15, 2.5, 2.5, P.crimH);
+    g.ellipse(cx + 21, cy + 15, 2.5, 2.5, P.crimH);
+  } else if (pose === 'windup') {
+    // Melee blink slash: spectral crescent blades drawn back behind!
+    g.taper(cx - 12, cy + 12, cy + 28, 6, 9, P.plumD, P.plumM, P.lav);
+    g.taper(cx + 12, cy + 15, cy + 30, 6, 9, P.plumD, P.plumM, P.lav);
+    g.limb(cx - 10, cy + 18, cx - 19, cy + 3, 3, P.goldD, P.goldM, P.goldH);
+  } else {
+    const lift = pose === 'attack' ? 2 : 0;
+    g.taper(cx - 12, cy + 17 + lift, cy + 32 + lift, 6, 9, P.plumD, P.plumM, P.lav);
+    g.taper(cx + 12, cy + 17 + lift, cy + 32 + lift, 6, 9, P.plumD, P.plumM, P.lav);
+  }
 
   // Golden Collar & Vertical Runic Sash
   g.taper(cx, cy + 14, cy + 18, 14, 10, P.goldD, P.goldM, P.goldH);
@@ -358,9 +401,8 @@ function makeSeraphinaFrame(pose) {
   // Veiled Head & Crescent Lunar Crown
   g.taper(cx, cy + 5, cy + 14, 9, 10, P.plumD, P.plumM, P.lav);
   g.rect(cx - 2, cy + 7, 7, 6, P.voidD);
-  g.rect(cx + 1, cy + 9, 2, 2, P.eye);
+  g.rect(cx + 1, cy + 9, 2, 2, pose === 'crimson' ? P.crimH : P.eye);
   g.set(cx + 2, cy + 9, P.eyeC);
-  // Crown horns
   g.line(cx - 7, cy + 1, cx - 3, cy + 5, P.goldH);
   g.line(cx + 7, cy + 1, cx + 3, cy + 5, P.goldH);
   g.rect(cx - 4, cy + 3, 8, 2, P.goldM);
@@ -377,46 +419,65 @@ function makeKaldorFrame(pose) {
     ironD: '#0d1526', ironM: '#2b3c54', ironH: '#5d7391', steel: '#c2d3e8', rim: '#f0f7ff',
     goldD: '#7a4b15', goldM: '#cf962e', goldH: '#fae29c',
     runeD: '#0c5c94', runeM: '#33b5e8', runeH: '#ccf2ff',
+    crimM: '#e11d48', crimH: '#fda4af',
   };
   let cx = 31, cy = 7;
   if (pose === 'idle1') cy = 8;
   if (pose === 'windup') { cx = 26; cy = 6; }
+  if (pose === 'cast') { cx = 30; cy = 7; }
+  if (pose === 'slam') { cx = 31; cy = 10; }
+  if (pose === 'crimson') { cx = 26; cy = 13; }
   if (pose === 'attack') { cx = 36; cy = 9; }
   if (pose === 'stagger') { cx = 29; cy = 13; }
 
   // Massive Fortress Greaves
-  g.box(cx - 14, cy + 37, 11, 18, P.ironD, P.ironM, P.ironH);
-  g.box(cx + 3, cy + 37, 11, 18, P.ironD, P.ironM, P.ironH);
-  g.box(cx - 14, cy + 44, 11, 3, P.goldD, P.goldM, P.goldH);
-  g.box(cx + 3, cy + 44, 11, 3, P.goldD, P.goldM, P.goldH);
+  const legH = Math.min(18, 62 - (cy + 37));
+  g.box(cx - 14, cy + 37, 11, legH, P.ironD, P.ironM, P.ironH);
+  g.box(cx + 3, cy + 37, 11, legH, P.ironD, P.ironM, P.ironH);
+  g.box(cx - 14, Math.min(54, cy + 44), 11, 3, P.goldD, P.goldM, P.goldH);
+  g.box(cx + 3, Math.min(54, cy + 44), 11, 3, P.goldD, P.goldM, P.goldH);
 
   // Colossal Tapered Iron Hull & Sapphire Reactor Core
   g.taper(cx, cy + 14, cy + 39, 32, 22, P.ironD, P.ironM, P.ironH);
   g.taper(cx, cy + 17, cy + 32, 18, 12, P.ironD, P.ironH, P.steel);
-  g.rect(cx - 3, cy + 19, 6, 11, P.runeD);
-  g.rect(cx - 2, cy + 20, 4, 9, P.runeM);
+  g.rect(cx - 3, cy + 19, 6, 11, pose === 'crimson' ? P.crimM : P.runeD);
+  g.rect(cx - 2, cy + 20, 4, 9, pose === 'crimson' ? P.crimH : P.runeM);
   g.rect(cx - 1, cy + 22, 2, 4, P.runeH);
   g.box(cx - 13, cy + 34, 26, 4, P.goldD, P.goldM, P.goldH);
 
   // Towering Battlement Pauldrons
   g.box(cx - 24, cy + 11, 13, 15, P.ironD, P.ironH, P.steel);
   g.set(cx - 23, cy + 11, P.rim);
-  g.rect(cx - 21, cy + 15, 7, 3, P.runeM);
+  g.rect(cx - 21, cy + 15, 7, 3, pose === 'crimson' ? P.crimM : P.runeM);
   g.box(cx + 11, cy + 11, 13, 15, P.ironD, P.ironH, P.steel);
   g.set(cx + 12, cy + 11, P.rim);
-  g.rect(cx + 14, cy + 15, 7, 3, P.runeM);
+  g.rect(cx + 14, cy + 15, 7, 3, pose === 'crimson' ? P.crimM : P.runeM);
 
   // Deep-Set Visored Fortress Helm
   g.box(cx - 7, cy + 3, 14, 12, P.ironD, P.ironH, P.steel);
-  g.rect(cx - 5, cy + 8, 10, 2, P.runeM);
-  g.rect(cx - 2, cy + 8, 5, 2, P.runeH);
+  g.rect(cx - 5, cy + 8, 10, 2, pose === 'crimson' ? P.crimM : P.runeM);
+  g.rect(cx - 2, cy + 8, 5, 2, pose === 'crimson' ? P.crimH : P.runeH);
   g.rect(cx - 1, cy, 2, 4, P.goldH);
 
-  // Titanic Rune Warhammer
+  // Distinct Titanic Warhammer Poses per Attack Intent!
   if (pose === 'windup') {
+    // Parryable melee hammer swing: hammer cocked behind shoulder
     g.box(cx - 26, cy - 2, 14, 10, P.ironD, P.ironH, P.steel);
     g.rect(cx - 24, cy + 1, 10, 4, P.goldM);
     g.limb(cx - 18, cy + 8, cx - 8, cy + 24, 3, P.ironD, P.ironM, P.ironH);
+  } else if (pose === 'slam') {
+    // Ground Shockwave / Meteor: titanic warhammer hoisted STRAIGHT OVERHEAD with both arms!
+    g.limb(cx - 14, cy + 14, cx - 4, cy + 2, 4, P.ironD, P.ironM, P.ironH);
+    g.limb(cx + 14, cy + 14, cx + 4, cy + 2, 4, P.ironD, P.ironM, P.ironH);
+    g.box(cx - 10, 0, 20, 9, P.ironD, P.ironH, P.steel);
+    g.rect(cx - 7, 2, 14, 4, P.goldH);
+  } else if (pose === 'crimson') {
+    // Unparryable Battering Ram: hunched low, crimson ramming shield/spikes aimed forward!
+    g.box(cx + 15, cy + 14, 12, 18, P.ironD, P.crimM, P.crimH);
+    g.rect(cx + 25, cy + 17, 4, 3, P.goldH);
+    g.rect(cx + 25, cy + 25, 4, 3, P.goldH);
+  } else if (pose === 'cast') {
+    g.box(cx + 16, cy + 16, 12, 8, P.ironD, P.runeM, P.runeH);
   } else if (pose === 'attack') {
     g.box(cx + 15, cy + 21, 14, 11, P.ironD, P.ironH, P.steel);
     g.rect(cx + 17, cy + 23, 10, 6, P.runeH);
@@ -436,15 +497,19 @@ function makeMalakorFrame(pose) {
     goldD: '#854e16', goldM: '#de9d35', goldH: '#fce8a4',
     crimD: '#70141c', crimM: '#cf2b34', crimH: '#fca5a5',
     wingD: '#140c24', wingM: '#2d1e47', wingH: '#4b356e',
+    arcH: '#e9d5ff',
   };
   let cx = 30, cy = 8;
   if (pose === 'idle1') cy = 9;
   if (pose === 'windup') { cx = 25; cy = 6; }
+  if (pose === 'cast') { cx = 28; cy = 5; }
+  if (pose === 'slam') { cx = 30; cy = 10; }
+  if (pose === 'crimson') { cx = 24; cy = 13; }
   if (pose === 'attack') { cx = 35; cy = 10; }
   if (pose === 'stagger') { cx = 28; cy = 14; }
 
-  // Sweeping Tattered Eclipse Wings
-  const wf = pose === 'windup' ? 6 : pose === 'attack' ? -3 : 0;
+  // Sweeping Tattered Eclipse Wings (flared high on cast, tucked back on crimson!)
+  const wf = (pose === 'windup' || pose === 'cast') ? 7 : pose === 'crimson' ? -6 : pose === 'attack' ? -3 : 0;
   for (const s of [-1, 1]) {
     g.limb(cx + s * 6, cy + 18, cx + s * 27, cy + 7 - wf, 4, P.wingD, P.wingM, P.wingH);
     g.limb(cx + s * 7, cy + 21, cx + s * 25, cy + 17 - wf, 3, P.wingD, P.wingM, P.wingM);
@@ -453,10 +518,11 @@ function makeMalakorFrame(pose) {
   }
 
   // Tall Sovereign Legs
-  g.limb(cx - 5, cy + 34, cx - 7, cy + 53, 5, P.voidD, P.voidM, P.voidH);
-  g.limb(cx + 5, cy + 34, cx + 7, cy + 53, 5, P.voidD, P.voidM, P.voidH);
-  g.rect(cx - 9, cy + 44, 5, 2, P.goldM);
-  g.rect(cx + 4, cy + 44, 5, 2, P.goldM);
+  const footY = Math.min(61, cy + 53);
+  g.limb(cx - 5, cy + 34, cx - 7, footY, 5, P.voidD, P.voidM, P.voidH);
+  g.limb(cx + 5, cy + 34, cx + 7, footY, 5, P.voidD, P.voidM, P.voidH);
+  g.rect(cx - 9, Math.min(54, cy + 44), 5, 2, P.goldM);
+  g.rect(cx + 4, Math.min(54, cy + 44), 5, 2, P.goldM);
 
   // Regal Tapered Armor & Solar Eclipse Chest Crest
   g.taper(cx, cy + 14, cy + 36, 18, 12, P.voidD, P.voidM, P.voidH);
@@ -478,6 +544,22 @@ function makeMalakorFrame(pose) {
   g.rect(cx - 1, cy - 5, 2, 7, P.goldH);
   g.rect(cx + 5, cy - 3, 2, 5, P.goldH);
 
+  // Sovereign Eclipse Greatsword / Spell Channel Silhouettes!
+  if (pose === 'windup') {
+    g.limb(cx - 8, cy + 18, cx - 22, cy - 3, 4, P.voidH, P.goldM, P.goldH);
+  } else if (pose === 'cast') {
+    g.limb(cx + 10, cy + 18, cx + 23, cy + 15, 4, P.voidD, P.voidH, P.goldH);
+    g.ellipse(cx + 24, cy + 15, 3.5, 3.5, P.arcH);
+  } else if (pose === 'slam') {
+    g.box(cx - 3, 0, 6, Math.max(8, cy + 2), P.voidH, P.goldM, P.goldH);
+  } else if (pose === 'crimson') {
+    // Crimson Guillotine / Charge blade raised menacingly forward with red rim!
+    g.limb(cx - 4, cy + 14, cx + 24, cy + 4, 5, P.crimD, P.crimM, P.crimH);
+    g.limb(cx - 2, cy + 14, cx + 22, cy + 5, 2, P.goldH, P.goldH, P.goldH);
+  } else if (pose === 'attack') {
+    g.box(cx + 10, cy + 20, 17, 5, P.voidH, P.goldM, P.goldH);
+  }
+
   return g.bake('#0a0512');
 }
 
@@ -488,24 +570,33 @@ function makeDojoFrame(pose) {
     oakD: '#2e1a10', oakM: '#613920', oakH: '#996038',
     brassD: '#7d4614', brassM: '#cf8c2b', brassH: '#fae29c',
     jadeD: '#0a5e4b', jadeM: '#1eb58d', jadeH: '#a6f2d8', jadeC: '#f0fff9',
+    arcM: '#a855f7', arcH: '#e9d5ff',
+    crimD: '#7f1d1d', crimM: '#ef4444', crimH: '#fecaca',
   };
   let cx = 24, cy = 7;
   if (pose === 'idle1') cy = 8;
   if (pose === 'windup') { cx = 20; cy = 6; }
+  if (pose === 'cast') { cx = 22; cy = 6; }
+  if (pose === 'slam') { cx = 24; cy = 11; }
+  if (pose === 'crimson') { cx = 19; cy = 14; }
   if (pose === 'attack') { cx = 28; cy = 9; }
   if (pose === 'stagger') { cx = 22; cy = 13; }
 
-  // Articulated Wooden Legs with Brass Joints
-  g.limb(cx - 5, cy + 31, cx - 6, cy + 45, 5, P.oakD, P.oakM, P.oakH);
-  g.limb(cx + 5, cy + 31, cx + 6, cy + 45, 5, P.oakD, P.oakM, P.oakH);
-  g.rect(cx - 8, cy + 37, 5, 2, P.brassH);
-  g.rect(cx + 3, cy + 37, 5, 2, P.brassH);
+  // Articulated Wooden Legs with Brass Joints (wide crouch on slam & crimson!)
+  const legSpread = (pose === 'crimson' || pose === 'slam' || pose === 'attack') ? 9 : 6;
+  const footY = Math.min(52, cy + 45);
+  g.limb(cx - 5, cy + 31, cx - legSpread, footY, 5, P.oakD, P.oakM, P.oakH);
+  g.limb(cx + 5, cy + 31, cx + legSpread, footY, 5, P.oakD, P.oakM, P.oakH);
+  g.rect(cx - legSpread - 2, Math.min(46, cy + 37), 5, 2, P.brassH);
+  g.rect(cx + legSpread - 3, Math.min(46, cy + 37), 5, 2, P.brassH);
 
-  // Lacquered Samurai Do-Cuirass + Exposed Clockwork Jade Core
+  // Lacquered Samurai Do-Cuirass + Exposed Clockwork Core (tints to match counter intent!)
   g.taper(cx, cy + 14, cy + 32, 18, 13, P.oakD, P.oakM, P.oakH);
   g.box(cx - 6, cy + 17, 12, 11, P.brassD, P.brassM, P.brassH);
-  g.ellipse(cx, cy + 22, 3.5, 3.5, P.jadeM);
-  g.ellipse(cx, cy + 22, 2.0, 2.0, P.jadeH);
+  const coreM = pose === 'cast' ? P.arcM : pose === 'crimson' ? P.crimM : pose === 'slam' ? P.brassM : P.jadeM;
+  const coreH = pose === 'cast' ? P.arcH : pose === 'crimson' ? P.crimH : pose === 'slam' ? P.brassH : P.jadeH;
+  g.ellipse(cx, cy + 22, 3.5, 3.5, coreM);
+  g.ellipse(cx, cy + 22, 2.0, 2.0, coreH);
   g.set(cx, cy + 21, P.jadeC);
 
   // Layered Samurai Sode Shoulder Guards
@@ -517,8 +608,35 @@ function makeDojoFrame(pose) {
   g.rect(cx - 5, cy + 3, 10, 2, P.brassM);
   g.limb(cx - 4, cy + 3, cx - 11, cy - 2, 2, P.brassD, P.brassM, P.brassH);
   g.limb(cx + 4, cy + 3, cx + 11, cy - 2, 2, P.brassD, P.brassM, P.brassH);
-  g.rect(cx - 4, cy + 8, 8, 2, P.jadeM);
-  g.rect(cx - 2, cy + 8, 4, 2, P.jadeH);
+  g.rect(cx - 4, cy + 8, 8, 2, coreM);
+  g.rect(cx - 2, cy + 8, 4, 2, coreH);
+
+  // FOUR COMPLETELY DISTINCT COUNTER-INTENT WEAPON SILHOUETTES!
+  if (pose === 'windup') {
+    // 1. PARRY MELEE: Wooden katana drawn high behind shoulder!
+    g.limb(cx - 6, cy + 17, cx - 18, cy - 1, 3, P.oakD, P.brassM, P.brassH);
+    g.line(cx - 18, cy - 1, cx - 9, cy + 12, P.jadeC);
+  } else if (pose === 'cast') {
+    // 2. REFLECTABLE ORB: Brass arm extended horizontally forward channeling a swirling violet orb!
+    g.limb(cx + 9, cy + 19, cx + 20, cy + 16, 4, P.oakD, P.brassM, P.brassH);
+    g.ellipse(cx + 22, cy + 16, 3.5, 3.5, P.arcM);
+    g.ellipse(cx + 22, cy + 16, 2, 2, P.arcH);
+  } else if (pose === 'slam') {
+    // 3. FLOOR SHOCKWAVE (JUMP + POGO): Both arms + heavy brass war-mallet hoisted STRAIGHT OVERHEAD!
+    g.limb(cx - 9, cy + 15, cx - 3, cy + 1, 3, P.oakD, P.oakM, P.brassH);
+    g.limb(cx + 9, cy + 15, cx + 3, cy + 1, 3, P.oakD, P.oakM, P.brassH);
+    g.box(cx - 8, 0, 16, 8, P.oakD, P.brassM, P.brassH);
+    g.rect(cx - 5, 2, 10, 3, P.jadeC);
+  } else if (pose === 'crimson') {
+    // 4. UNPARRYABLE CRIMSON LUNGE (DASH): Coiled low horizontal spear-charge pointing straight forward!
+    g.box(cx - 6, cy + 20, 29, 4, P.crimD, P.crimM, P.crimH);
+    g.rect(cx + 15, cy + 21, 8, 2, P.jadeC);
+  } else if (pose === 'attack') {
+    g.box(cx + 10, cy + 19, 15, 4, P.oakD, P.brassM, P.brassH);
+  } else {
+    // Idle wooden bokken resting neatly at hip
+    g.limb(cx + 9, cy + 24, cx + 19, cy + 10, 3, P.oakD, P.oakM, P.brassH);
+  }
 
   return g.bake('#140c08');
 }
@@ -538,12 +656,10 @@ function makeProps() {
   // Animated 3-Frame Stone/Iron Floor Brazier (18x22 at 4x = 80x96!)
   const braziers = [0, 1, 2].map((f) => {
     const bg = new PixelGrid(18, 22);
-    // Forged iron pedestal & bowl
     bg.box(5, 18, 8, 3, '#141720', '#2b3242', '#525f7a');
     bg.rect(7, 13, 4, 6, '#1f2533');
     bg.taper(9, 9, 14, 14, 8, '#141720', '#2f384a', '#64748b');
     bg.rect(4, 9, 10, 2, '#8a4f16');
-    // Animated 3-frame pixel flame!
     const sway = f === 0 ? -1 : f === 1 ? 1 : 0;
     const h = f === 2 ? 7 : 6;
     bg.taper(9 + sway, 9 - h, 9, 2, 9, '#b53a14', '#f26a1b', '#fad961');
@@ -557,7 +673,6 @@ function makeProps() {
   wr.box(4, 4, 2, 15, '#26140c', '#522c18', '#854c2b');
   wr.box(18, 4, 2, 15, '#26140c', '#522c18', '#854c2b');
   wr.box(2, 17, 20, 2, '#26140c', '#452312', '#703d22');
-  // Two resting sheathed katanas with gold guards
   wr.rect(1, 7, 22, 2, '#1a2236'); wr.rect(2, 7, 14, 1, '#94a3b8'); wr.rect(16, 6, 2, 4, '#d99838');
   wr.rect(2, 12, 20, 2, '#1a2236'); wr.rect(3, 12, 12, 1, '#78d5f5'); wr.rect(15, 11, 2, 4, '#d99838');
   const weaponRack = wr.bake('#120a07');
@@ -569,7 +684,6 @@ function makeProps() {
   sg.taper(20, 26, 33, 14, 18, '#192238', '#36476b', '#6d87b5');
   sg.rect(19, 30, 2, 9, '#38bdf8');
   sg.rect(17, 34, 6, 1, '#7dd3fc');
-  // Plunged Runic Greatsword
   sg.rect(18, 7, 4, 20, '#8ba2c4');
   sg.rect(19, 7, 2, 19, '#e6f0fc');
   sg.rect(19, 9, 1, 16, '#74f5ff');
@@ -582,7 +696,6 @@ function makeProps() {
   const tg = new PixelGrid(44, 56);
   tg.taper(22, 42, 55, 34, 42, '#0c0814', '#181026', '#2d1e45');
   tg.taper(22, 14, 42, 18, 26, '#0c0814', '#160f24', '#2b1d42');
-  // Jagged obsidian spires
   tg.taper(14, 2, 18, 2, 7, '#0c0814', '#181026', '#3a2859');
   tg.taper(22, 0, 16, 2, 8, '#0c0814', '#1c122e', '#4b356e');
   tg.taper(30, 4, 18, 2, 7, '#0c0814', '#181026', '#3a2859');
@@ -616,7 +729,7 @@ export function buildSpriteBank() {
   const hero = {};
   for (const p of heroPoses) hero[p] = makeHeroFrame(p);
 
-  const bossPoses = ['idle0', 'idle1', 'windup', 'attack', 'stagger'];
+  const bossPoses = ['idle0', 'idle1', 'windup', 'cast', 'slam', 'crimson', 'attack', 'stagger'];
   const makers = [makeVeyrFrame, makeSeraphinaFrame, makeKaldorFrame, makeMalakorFrame, makeDojoFrame];
   const bosses = makers.map((fn) => {
     const map = {};

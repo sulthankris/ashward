@@ -309,6 +309,150 @@ test "perfect parry stacks internal wound and flash counter detonates it" {
     assert g.feedback_kind == FB_DETONATE
 }
 
+test "dojo attacks emit distinct windup kinds, durations, and audio tells" {
+    // 1. Gold Parry Melee -> WK_MELEE (26f), SFX_TELL_MELEE
+    let g1 = new_game(BOSS_DOJO, 2)
+    dojo_command(mut g1, CMD_SET_BEHAVIOR, DOJO_PARRY)
+    g1.boss.ai_cd = 0
+    step_game(mut g1, 0)
+    assert g1.boss.state == B_WINDUP_PARRY
+    assert g1.boss.windup_kind == WK_MELEE
+    assert g1.boss.state_dur == 26
+    assert (g1.sfx_mask & SFX_TELL_MELEE) != 0
+
+    // 2. Arcane Orb Cast -> WK_CAST (34f), SFX_TELL_CAST
+    let g2 = new_game(BOSS_DOJO, 2)
+    dojo_command(mut g2, CMD_SET_BEHAVIOR, DOJO_ORBS)
+    g2.boss.ai_cd = 0
+    step_game(mut g2, 0)
+    assert g2.boss.state == B_WINDUP_PARRY
+    assert g2.boss.windup_kind == WK_CAST
+    assert g2.boss.state_dur == 34
+    assert (g2.sfx_mask & SFX_TELL_CAST) != 0
+
+    // 3. Floor Shockwave Slam -> WK_SHOCKWAVE (38f), SFX_TELL_SLAM
+    let g3 = new_game(BOSS_DOJO, 2)
+    dojo_command(mut g3, CMD_SET_BEHAVIOR, DOJO_SHOCKWAVE)
+    g3.boss.ai_cd = 0
+    step_game(mut g3, 0)
+    assert g3.boss.state == B_WINDUP_PARRY
+    assert g3.boss.windup_kind == WK_SHOCKWAVE
+    assert g3.boss.state_dur == 38
+    assert (g3.sfx_mask & SFX_TELL_SLAM) != 0
+
+    // 4. Crimson Lunge -> WK_CRIMSON (40f), SFX_CRIMSON
+    let g4 = new_game(BOSS_DOJO, 2)
+    dojo_command(mut g4, CMD_SET_BEHAVIOR, DOJO_CRIMSON)
+    g4.boss.ai_cd = 0
+    step_game(mut g4, 0)
+    assert g4.boss.state == B_WINDUP_CRIMSON
+    assert g4.boss.windup_kind == WK_CRIMSON
+    assert g4.boss.state_dur == 40
+    assert (g4.sfx_mask & SFX_CRIMSON) != 0
+}
+
+test "down-thrust pogo is capped at 2 bounces per airtime and resets on landing" {
+    let g = new_game(BOSS_DOJO, 2)
+    dojo_command(mut g, CMD_SET_BEHAVIOR, DOJO_PASSIVE)
+    g.boss.x = 180 * SCALE
+    g.boss.y = FLOOR_Y
+    g.player.x = 180 * SCALE
+    g.player.y = FLOOR_Y - 38 * SCALE
+    g.player.on_ground = false
+    g.player.air_dash_used = true
+
+    // Bounce 1: full bounce, refreshes air dash once
+    step_game(mut g, IN_DOWN | IN_SLASH)
+    assert g.player.state == P_POGO
+    step_game(mut g, 0)
+    assert g.player.pogo_count == 1
+    assert g.player.vy <= -80
+    assert !g.player.air_dash_used
+    assert g.player.air_dash_refreshed
+
+    // Spend air dash again and wait out pogo_cd while airborne above boss
+    g.player.air_dash_used = true
+    for _w in 0..18u64 {
+        g.player.x = 180 * SCALE
+        g.player.y = FLOOR_Y - 40 * SCALE
+        g.player.vy = 0
+        g.player.on_ground = false
+        step_game(mut g, 0)
+    }
+
+    // Bounce 2: diminished height, no second air dash refresh
+    step_game(mut g, IN_DOWN | IN_SLASH)
+    assert g.player.state == P_POGO
+    step_game(mut g, 0)
+    assert g.player.pogo_count == 2
+    assert g.player.vy > -80 && g.player.vy < -50
+    assert g.player.air_dash_used
+
+    // Wait out pogo_cd while still airborne: 3rd pogo MUST be blocked!
+    for _w in 0..18u64 {
+        g.player.x = 180 * SCALE
+        g.player.y = FLOOR_Y - 40 * SCALE
+        g.player.vy = 0
+        g.player.on_ground = false
+        step_game(mut g, 0)
+    }
+    step_game(mut g, IN_DOWN | IN_SLASH)
+    assert g.player.state != P_POGO
+
+    // Land on floor -> resets pogo_count & air_dash_refreshed
+    g.player.y = FLOOR_Y
+    g.player.vy = 20
+    step_game(mut g, 0)
+    assert g.player.on_ground
+    assert g.player.pogo_count == 0
+    assert !g.player.air_dash_refreshed
+}
+
+test "air slash is capped per jump and aegis ward refuses wasteful double cast" {
+    let g = new_game(BOSS_DOJO, 2)
+    dojo_command(mut g, CMD_SET_BEHAVIOR, DOJO_PASSIVE)
+    g.player.mana = 75
+
+    // Cast Aegis Ward once
+    step_game(mut g, IN_DOWN | IN_ART)
+    for _w in 0..16u64 { step_game(mut g, 0) }
+    assert g.player.ward_timer > 30
+    let mana_after_first = g.player.mana
+
+    // Trying to cast Aegis Ward again while active must not spend mana
+    step_game(mut g, IN_DOWN | IN_ART)
+    assert g.player.mana == mana_after_first
+    assert g.player.state != P_WARD_CAST
+
+    // Airborne slashes cap at 2 per jump and only stall falling velocity once
+    g.player.y = FLOOR_Y - 48 * SCALE
+    g.player.vy = 30
+    g.player.on_ground = false
+    step_game(mut g, IN_SLASH)
+    assert g.player.state == P_AIR_SLASH
+    assert g.player.air_slash_count == 1
+    assert g.player.air_lift_used
+    assert g.player.vy == 8
+    for _w in 0..14u64 {
+        g.player.y = FLOOR_Y - 48 * SCALE
+        g.player.vy = 30
+        g.player.on_ground = false
+        step_game(mut g, 0)
+    }
+    step_game(mut g, IN_SLASH)
+    assert g.player.state == P_AIR_SLASH
+    assert g.player.air_slash_count == 2
+    assert g.player.vy >= 30
+    for _w in 0..14u64 {
+        g.player.y = FLOOR_Y - 48 * SCALE
+        g.player.vy = 30
+        g.player.on_ground = false
+        step_game(mut g, 0)
+    }
+    step_game(mut g, IN_SLASH)
+    assert g.player.state != P_AIR_SLASH
+}
+
 test "fuzz simulation maintains all invariants across all 4 bosses and dojo" (seed: u64, mut random: std.Tape) {
     let boss_id = random.pick(5).to_i32()
     let g = new_game(boss_id, 1)
